@@ -97,3 +97,5 @@ donation_assets/
 !EUDAMED_TOOL_v2/templates/EUDAMED_Template_v2.16.xlsx
 !EUDAMED_Template_v2.16_EN.xlsx
 !EUDAMED_TOOL_v2/templates/EUDAMED_Template_v2.16_EN.xlsx
+# Official reference required by the full data-dictionary audit regression.
+!official_docs/UDI_Devices_data_dictionary.xlsx

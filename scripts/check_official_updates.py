@@ -303,7 +303,7 @@ def safe_extract_zip(zip_path: Path, dest_dir: Path) -> list[Path]:
             if not norm or norm.endswith("/"):
                 continue
             target = (dest_dir / norm).resolve()
-            if not str(target).startswith(str(resolved_dest) + "/"):
+            if resolved_dest not in target.parents:
                 raise ValueError(f"Unsafe ZIP entry path: {info.filename}")
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(archive.read(info.filename))

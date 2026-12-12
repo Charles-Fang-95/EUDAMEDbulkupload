@@ -17,7 +17,7 @@ import local_beta.storage as storage_module
 import local_beta.xsd_version as xsd_version
 from local_beta.template_schema import ENUM_SOURCES
 from local_beta.views import history_page
-from scripts.check_official_updates import inspect_xsd_zip
+from scripts.check_official_updates import inspect_xsd_zip, safe_extract_zip
 
 try:
     from lxml import etree as lxml_etree
@@ -30,6 +30,18 @@ MESSAGE_XSD = ROOT_DIR / "official_docs" / "unpacked" / "xsd_production" / "serv
 
 
 class XsdVersionAndBlockingTests(unittest.TestCase):
+    def test_zip_extraction_rejects_traversal_with_both_separator_styles(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for entry in ("../escape.xsd", "..\\escape.xsd"):
+                with self.subTest(entry=entry):
+                    archive = root / "unsafe.zip"
+                    with zipfile.ZipFile(archive, "w") as z:
+                        z.writestr(entry, "<schema/>")
+                    with self.assertRaisesRegex(ValueError, "Unsafe ZIP entry"):
+                        safe_extract_zip(archive, root / "unpacked")
+                    self.assertFalse((root / "escape.xsd").exists())
+
     def test_extract_three_and_four_segment_versions_with_strict_boundaries(self):
         self.assertEqual(
             xsd_version._extract_xsd_version("Platform 2.36.2 - XSD schemas (v 3.0.36.1)"),
