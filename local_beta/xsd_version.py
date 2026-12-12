@@ -57,7 +57,9 @@ def _compute_bundle_snapshot(xsd_dir: Path) -> tuple[int, str]:
         return 0, ""
     hasher = hashlib.sha256()
     file_count = 0
-    for path in sorted(xsd_dir.rglob("*.xsd")):
+    # Path ordering is case-insensitive on Windows. Sort case-sensitive path
+    # components explicitly so every platform hashes the same byte sequence.
+    for path in sorted(xsd_dir.rglob("*.xsd"), key=lambda p: p.relative_to(xsd_dir).parts):
         if not path.is_file():
             continue
         rel = path.relative_to(xsd_dir).as_posix()

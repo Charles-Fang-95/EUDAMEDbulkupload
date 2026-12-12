@@ -15,7 +15,8 @@
   - 导出结果、历史记录与 ZIP manifest 记录目标环境、XSD 版本、schema 包哈希与工具版本；旧历史记录保留原文件并标注未知环境。
   - 模板升级至 `v2.16`（中英文同步，兼容导入 `v2.15` 及更早受支持模板）；更新官方监控脚本（6 类官方文件 + `CountryEnum`/`NONEUCountryEnum` + 反斜杠 ZIP 安全解压）；在 GitHub Release 工作流新增独立 `validation` 门禁（强制安装 `lxml` 并执行全量 XSD 回归且禁止跳过）。
   - 固定官方 XSD 的 Git 字节保留策略，避免换行转换导致跨平台整包哈希检查误报。
-  - **验证状态**：本地全量测试 157 项及干净暂存快照测试 51 项通过；隔离数据目录下的模板导入、`DEVICE.POST` / `UDI_DI.PATCH` 预检与生成通过，生成 XML 经官方 XSD 校验通过。发布流程另行执行全量测试、强制 XSD 回归及 Windows / Mac 构建检查。
+  - 修复 Windows 路径排序导致同一 XSD 包哈希不一致、从而误阻断导出的问题；统一大小写敏感的路径分段排序，并增加 Windows 全量测试及强制 XSD 回归门禁。
+  - **验证状态**：本地最终全量测试 158 项通过，升级审阅阶段的干净暂存快照测试 51 项通过；隔离数据目录下的模板导入、`DEVICE.POST` / `UDI_DI.PATCH` 预检与生成通过，生成 XML 经官方 XSD 校验通过。发布流程另行执行 Linux / Windows 全量测试、强制 XSD 回归及 Windows / Mac 构建检查。
   - **已知边界**：本工具暂不支持通过 `UDI_DI.PATCH` 显式删除远端已有 `Additional Description`，省略节点在远端的实际效果仍待 Playground 验证；本地预检非运行时 XSD 引擎校验。Windows / Mac 成品人工验收及 Playground 上传验收尚未完成，用户正式提交前须先在 Playground 验证。
 
 ## 1.0.7 - 2026-11-23

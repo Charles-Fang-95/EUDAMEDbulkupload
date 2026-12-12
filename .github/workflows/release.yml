@@ -29,7 +29,14 @@ permissions:
 jobs:
   validation:
     name: Validate code, unit tests, and official XSD regression
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -41,15 +48,15 @@ jobs:
 
       - name: Install validation dependencies (openpyxl + lxml)
         run: |
-          python3 -m pip install --upgrade pip
-          python3 -m pip install openpyxl et_xmlfile lxml
+          python -m pip install --upgrade pip
+          python -m pip install openpyxl et_xmlfile lxml
 
       - name: Compile Python sources
-        run: python3 -m compileall local_beta EUDAMED_TOOL_v2/validator.py
+        run: python -m compileall local_beta EUDAMED_TOOL_v2/validator.py
 
       - name: Run full unittest suite and enforce mandatory lxml XSD regression
         run: |
-          python3 - <<'PY'
+          python - <<'PY'
           import sys
           import unittest
           import lxml.etree  # noqa: F401 - fail immediately if lxml is missing

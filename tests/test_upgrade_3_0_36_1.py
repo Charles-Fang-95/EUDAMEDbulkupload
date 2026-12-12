@@ -4,7 +4,7 @@ import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 import zipfile
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from unittest.mock import patch
 
 import openpyxl
@@ -52,6 +52,16 @@ class XsdVersionAndBlockingTests(unittest.TestCase):
         self.assertEqual(xsd_version.get_tool_xsd_version(), "3.0.36.1")
         self.assertEqual(xsd_version.get_local_xsd_version(), "3.0.36.1")
         self.assertTrue(len(xsd_version.get_local_xsd_bundle_sha256()) == 64)
+
+    def test_bundle_hash_is_identical_with_windows_path_ordering(self):
+        class WindowsOrderedPath(type(Path())):
+            def __lt__(self, other):
+                return PureWindowsPath(self.as_posix()) < PureWindowsPath(other.as_posix())
+
+        root = ROOT_DIR / "official_docs" / "unpacked" / "xsd_production"
+        count, digest = xsd_version._compute_bundle_snapshot(WindowsOrderedPath(root))
+        self.assertEqual(count, constants.EXPECTED_XSD_FILE_COUNT)
+        self.assertEqual(digest, constants.EXPECTED_XSD_BUNDLE_SHA256)
 
     def test_offline_report_never_claims_ok_and_missing_local_blocks(self):
         offline = xsd_version.build_xsd_version_report(check_online=False)
