@@ -26,7 +26,7 @@ class VersionContractTests(unittest.TestCase):
         self.assertEqual(constants.TEMPLATE_VERSION, template_schema.TEMPLATE_VERSION)
         self.assertEqual(constants.TEMPLATE_FILENAME, f"EUDAMED_Template_{constants.TEMPLATE_VERSION}.xlsx")
         self.assertEqual(constants.TEMPLATE_EN_FILENAME, f"EUDAMED_Template_{constants.TEMPLATE_VERSION}_EN.xlsx")
-        self.assertEqual(constants.SCHEMA_VERSION, "3.0.30")
+        self.assertEqual(constants.SCHEMA_VERSION, "3.0.36.1")
 
     def test_release_template_assets_exist(self):
         root = Path(__file__).resolve().parents[1]

@@ -11,10 +11,16 @@ from datetime import datetime, timezone
 from pathlib import Path
 from xml.dom import minidom
 
-from .constants import BULK_UPLOAD_ENTITY_LIMIT, EXPORT_DIR, canonical_service_type
+from .constants import (
+    BULK_UPLOAD_ENTITY_LIMIT,
+    EXPORT_DIR,
+    TARGET_ENVIRONMENT,
+    TOOL_VERSION,
+    canonical_service_type,
+)
 from .template_schema import ENUM_SOURCES, is_retired_orthopedic, RETIRED_ORTHOPEDIC_MESSAGE
 from .legacy_identifiers import LegacyIdentifierError, resolve_legacy_identifiers
-from .xsd_version import get_tool_xsd_version
+from .xsd_version import get_local_xsd_bundle_sha256, get_tool_xsd_version
 from .storage import Repository
 
 NS = {
@@ -264,6 +270,8 @@ class BetaXMLExporter:
     def _manifest_csv(self, files: list[dict]) -> str:
         output = io.StringIO()
         writer = csv.writer(output)
+        schema_ver = get_tool_xsd_version()
+        bundle_sha = get_local_xsd_bundle_sha256()
         writer.writerow([
             "upload_order",
             "file_name",
@@ -275,6 +283,10 @@ class BetaXMLExporter:
             "dependency_note",
             "udi_di_codes",
             "sender_actor",
+            "target_environment",
+            "schema_version",
+            "schema_bundle_sha256",
+            "tool_version",
         ])
         for item in files:
             writer.writerow([
@@ -288,6 +300,10 @@ class BetaXMLExporter:
                 item.get("dependency") or "",
                 " ".join(item.get("codes") or []),
                 item["sender"],
+                TARGET_ENVIRONMENT,
+                schema_ver,
+                bundle_sha,
+                TOOL_VERSION,
             ])
         return output.getvalue()
 
@@ -323,7 +339,8 @@ class BetaXMLExporter:
 </head>
 <body>
   <h1>EUDAMED bulk upload manifest</h1>
-  <p>Original selected service: <strong>{html.escape(service_type)}</strong></p>
+  <p>Original selected service: <strong>{html.escape(service_type)}</strong> · Environment: <strong>{html.escape(TARGET_ENVIRONMENT)}</strong> · XSD: <strong>{html.escape(get_tool_xsd_version())}</strong> · Tool: <strong>{html.escape(TOOL_VERSION)}</strong></p>
+  <p style="font-size: 12px; color: #556;">Schema bundle SHA-256: <code>{html.escape(get_local_xsd_bundle_sha256() or 'unknown')}</code></p>
   <p class="warning">如果某一行依赖前序上传，请先确认前序 XML 在 EUDAMED 上传成功并保存 response，再继续上传依赖文件。</p>
   <table>
     <thead><tr><th>Order</th><th>File</th><th>Service</th><th>Payload entity</th><th>Count</th><th>Basic UDI-DI</th><th>Depends on</th><th>Dependency note</th><th>Codes</th><th>Sender actor</th></tr></thead>
@@ -365,8 +382,13 @@ class BetaXMLExporter:
                         errors.append(f"UDI-DI {item['udi_code']} 缺少 Parent Basic UDI-DI。")
                     if not payload.get("Device Status"):
                         errors.append(f"UDI-DI {item['udi_code']} 缺少 Device Status。")
-                    if not (payload.get("Nomenclature Code") or basic_payload.get("EMDN Code")):
+                    raw_emdn = payload.get("Nomenclature Code") or basic_payload.get("EMDN Code")
+                    if not raw_emdn or not str(raw_emdn).strip():
                         errors.append(f"UDI-DI {item['udi_code']} 缺少 Nomenclature Code / EMDN Code。")
+                    else:
+                        _, emdn_err = self._validate_emdn_codes(raw_emdn)
+                        if emdn_err:
+                            errors.append(f"UDI-DI {item['udi_code']} 的 Nomenclature/EMDN Code（{raw_emdn}）{emdn_err}")
                     if not payload.get("Reference Number"):
                         errors.append(f"UDI-DI {item['udi_code']} 缺少 Reference Number。")
                     status = payload.get("Device Status", "")
@@ -426,8 +448,10 @@ class BetaXMLExporter:
                             if not basic_data.get("Risk Class"):
                                 errors.append(f"Basic UDI-DI {basic['basic_code']} 缺少 Risk Class。")
                             self._certificate_warning_if_needed(warnings, basic)
-                if service_type == "UDI_DI.PATCH" and not item["version"]:
-                    errors.append(f"UDI-DI {item['udi_code']} 缺少当前版本号，无法导出更新 XML。")
+                if service_type == "UDI_DI.PATCH":
+                    _, ver_err = self._next_patch_version(item.get("version"))
+                    if ver_err:
+                        errors.append(f"UDI-DI {item['udi_code']} {ver_err}")
         else:
             basics = self.repository.get_basics_by_ids(record_ids)
             selected_records = basics
@@ -450,8 +474,9 @@ class BetaXMLExporter:
                 self._validate_basic_enum_fields(errors, item["basic_code"], payload)
                 self._validate_cmr_rows(errors, item["basic_code"], item.get("cmr_rows") or [])
                 self._certificate_warning_if_needed(warnings, item)
-                if not item["version"]:
-                    errors.append(f"Basic UDI-DI {item['basic_code']} 缺少当前版本号，无法导出更新 XML。")
+                _, ver_err = self._next_patch_version(item.get("version"))
+                if ver_err:
+                    errors.append(f"Basic UDI-DI {item['basic_code']} {ver_err}")
         entity_type = "basic" if service_type == "Basic_UDI.PATCH" else "udi"
         selected_codes = [
             str((item.get("basic_code") if entity_type == "basic" else item.get("udi_code")) or "").strip()
@@ -459,6 +484,10 @@ class BetaXMLExporter:
         ]
         result = {
             "service_type": service_type,
+            "target_environment": TARGET_ENVIRONMENT,
+            "schema_version": get_tool_xsd_version(),
+            "schema_bundle_sha256": get_local_xsd_bundle_sha256(),
+            "tool_version": TOOL_VERSION,
             "errors": errors,
             "warnings": warnings,
             "batches": [],
@@ -500,15 +529,22 @@ class BetaXMLExporter:
     def _certificate_warning_if_needed(self, warnings: list[str], basic: dict):
         payload = basic.get("payload") or {}
         cert_rows = basic.get("cert_rows") or []
-        may_require = self._may_require_certificate_info(payload)
-        if not may_require and not cert_rows:
+        req_level = self._certificate_requirement_level(payload)
+        if req_level == "none" and not cert_rows:
             return
         if not cert_rows:
-            warnings.append(
-                f"Basic UDI-DI {basic.get('basic_code')} 可能触发 EUDAMED NB / certificate validation，"
-                "但未填写 Device Certificates。请确认是否需要 product certificate 信息；如需要，"
-                "请在模板 Device Certificates sheet 填写 Certificate Type、Notified Body ID 等字段。"
-            )
+            if req_level == "required":
+                warnings.append(
+                    f"Basic UDI-DI {basic.get('basic_code')} 属于 MDR Class III 或 Class IIb 植入且非 WET 器械（RULE-00187），"
+                    "提交时须提供产品证书类型（Technical Documentation / Type Examination）与 Notified Body ID（证书号与修订号可选）；"
+                    "当前未填写 Device Certificates，请在模板 Device Certificates sheet 补充。"
+                )
+            else:
+                warnings.append(
+                    f"Basic UDI-DI {basic.get('basic_code')} 可能触发 EUDAMED NB / certificate validation（如受 Type Examination Certificate 等产品证书覆盖），"
+                    "但未填写 Device Certificates。请确认是否适用产品证书信息；如适用，"
+                    "请在模板 Device Certificates sheet 填写 Certificate Type、Notified Body ID 等字段。"
+                )
             return
         invalid_nb_codes = sorted({
             str(row.get("Notified Body ID") or "").strip()
@@ -567,24 +603,31 @@ class BetaXMLExporter:
     def _valid_nb_actor_code(self, value) -> bool:
         return bool(re.fullmatch(r"\d{4}", str(value or "").strip()))
 
-    def _may_require_certificate_info(self, payload: dict) -> bool:
+    def _certificate_requirement_level(self, payload: dict) -> str:
+        """Return 'required', 'conditional', or 'none' per RULE-00187."""
         legislation = str(payload.get("Applicable Legislation") or "").strip().upper()
         risk = str(payload.get("Risk Class") or "").strip()
         if legislation in {"MDD", "AIMDD", "IVDD"}:
-            return True
+            return "conditional"
         if legislation == "MDR":
             if risk == "Class III":
-                return True
+                return "required"
             if risk == "Class IIb":
                 implantable = self._is_true(payload.get("Implantable"))
-                exception = self._is_true(payload.get("Is Suture/Staple/Filling/Brace (IIb Implant)"))
-                return (not implantable) or (implantable and exception)
+                is_wet = self._is_true(payload.get("Is Suture/Staple/Filling/Brace (IIb Implant)"))
+                if implantable and not is_wet:
+                    return "required"
+                return "conditional"
         if legislation == "IVDR":
             if risk in {"Class C", "Class D"}:
-                return True
+                return "conditional"
             if risk == "Class B":
-                return self._is_true(payload.get("Self-Testing (IVDR)")) or self._is_true(payload.get("Near Patient Testing (IVDR)"))
-        return False
+                if self._is_true(payload.get("Self-Testing (IVDR)")) or self._is_true(payload.get("Near Patient Testing (IVDR)")):
+                    return "conditional"
+        return "none"
+
+    def _may_require_certificate_info(self, payload: dict) -> bool:
+        return self._certificate_requirement_level(payload) != "none"
 
     def _validate_number_of_reuses(self, errors: list[str], warnings: list[str], item: dict):
         payload = item.get("payload") or {}
@@ -610,6 +653,10 @@ class BetaXMLExporter:
         if int(normalized) < -1:
             errors.append(
                 f"UDI-DI {item.get('udi_code')} 的 Max Number of Reuses 不能小于 -1。"
+            )
+        elif int(normalized) > 999999:
+            errors.append(
+                f"UDI-DI {item.get('udi_code')} 的 Max Number of Reuses 不能大于 999999（官方 XSD 3.0.36.1 / RULE-00160 上限）。"
             )
 
     def _legislation_group(self, legislation) -> str:
@@ -997,8 +1044,23 @@ class BetaXMLExporter:
         ii_b_exception = payload.get("Is Suture/Staple/Filling/Brace (IIb Implant)")
         if ii_b_exception not in ("", None) and not self._valid_bool_token(ii_b_exception):
             errors.append(
-                f"Basic UDI-DI {basic_code} 的 Is Suture/Staple/Filling/Brace (IIb Implant) 必须为 TRUE/FALSE。"
+                f"Basic UDI-DI {basic_code} 的 Is Suture/Staple/Filling/Brace (IIb Implant)（WET）必须为 TRUE/FALSE。"
             )
+        else:
+            legislation = str(payload.get("Applicable Legislation") or "").strip().upper()
+            risk = str(payload.get("Risk Class") or "").strip()
+            is_mdr_iib_implantable = (
+                legislation == "MDR" and risk == "Class IIb" and self._is_true(payload.get("Implantable"))
+            )
+            if is_mdr_iib_implantable and not self._has_value(ii_b_exception):
+                errors.append(
+                    f"Basic UDI-DI {basic_code} 为 MDR Class IIb 植入器械，按 RULE-00182 必须明确填写 "
+                    "Is Suture/Staple/Filling/Brace (IIb Implant)（Art. 52(4) MDR WET：TRUE 或 FALSE）。"
+                )
+            elif not is_mdr_iib_implantable and self._is_true(ii_b_exception):
+                errors.append(
+                    f"Basic UDI-DI {basic_code} 非 MDR Class IIb 植入器械，按 RULE-00182 不适用 WET / IIb_implantable_exceptions，请留空或填 FALSE。"
+                )
 
     def _validate_cmr_rows(self, errors: list[str], basic_code: str, rows: list[dict]):
         for row in rows or []:
@@ -1188,8 +1250,14 @@ class BetaXMLExporter:
             errors.append(prefix + "独立 PR/SPP 暂不支持原始制造商上传。")
         if srn and details:
             errors.append(prefix + "SRN 与组织信息只能选择一种，不能同时填写。")
-        if srn and (not re.fullmatch(r"[A-Z]{2}-MF-[0-9]{9}", srn) or srn[:2] not in ENUM_SOURCES["designer_country"]):
-            errors.append(prefix + "请填写制造商 Actor ID/SRN（例如 DE-MF-000000001）。")
+        if srn:
+            if not re.fullmatch(r"[A-Z]{2}-MF-[0-9]{9}", srn):
+                errors.append(prefix + f"Product Designer SRN（{srn}）格式无效，请填写制造商 Actor ID/SRN（例如 DE-MF-000000001）。")
+            elif srn[:2] not in ENUM_SOURCES["designer_country"]:
+                errors.append(
+                    prefix
+                    + f"Product Designer SRN（{srn}）的国家前缀 {srn[:2]} 不在当前官方 XSD 国家枚举（224 项）中，请核对并更正（工具保留原值不自动删改）。"
+                )
         if details and not name:
             errors.append(prefix + "组织信息必须包含 Organisation Name。")
         address_fields = ("Country", "Post Code", "City", "Street", "Street Number")
@@ -1198,7 +1266,10 @@ class BetaXMLExporter:
                 errors.append(prefix + "填写地址时 Country 和 Post Code 必填。")
         country = values.get("Product Designer Country")
         if country and country not in ENUM_SOURCES["designer_country"]:
-            errors.append(prefix + "Country 必须为官方国家代码。")
+            errors.append(
+                prefix
+                + f"Product Designer Country 代码 {country} 不在当前官方 XSD 国家枚举（224 项）中，请核对并更正（工具保留原值不自动删改）。"
+            )
         for field, limit in (("Organisation Name", 2000), ("City", 500), ("Street", 500), ("Post Code", 120), ("Street Number", 120)):
             if len(values.get("Product Designer " + field, "")) > limit:
                 errors.append(prefix + f"{field} 超过 {limit} 字符。")
@@ -1435,7 +1506,10 @@ class BetaXMLExporter:
         item: dict | None = None,
     ):
         if include_version:
-            ET.SubElement(parent, qn("e", "version")).text = version
+            next_ver, ver_err = self._next_patch_version(version)
+            if ver_err or not next_ver:
+                raise ValueError(ver_err or "Invalid Basic UDI-DI version for PATCH.")
+            ET.SubElement(parent, qn("e", "version")).text = next_ver
 
         self._text(parent, "basicudi", "riskClass", RISK_CLASS_MAP.get(data.get("Risk Class", ""), data.get("Risk Class", "")))
         self._append_basic_model(parent, data)
@@ -1472,7 +1546,12 @@ class BetaXMLExporter:
             return
 
         self._bool(parent, "basicudi", "humanProductCheck", False)
-        if self._has_value(data.get("Is Suture/Staple/Filling/Brace (IIb Implant)")):
+        is_mdr_iib_implantable = (
+            profile == "MDR"
+            and str(data.get("Risk Class") or "").strip() == "Class IIb"
+            and self._is_true(data.get("Implantable"))
+        )
+        if is_mdr_iib_implantable and self._has_value(data.get("Is Suture/Staple/Filling/Brace (IIb Implant)")):
             self._bool(parent, "basicudi", "IIb_implantable_exceptions", data.get("Is Suture/Staple/Filling/Brace (IIb Implant)"))
         self._bool(parent, "basicudi", "medicinalProductCheck", data.get("Medicinal Product Device"))
         self._text(parent, "basicudi", "specialDevice", self._special_device_code(data.get("Special Device Type"), data))
@@ -1502,7 +1581,10 @@ class BetaXMLExporter:
         data = item["payload"]
         basic_payload = item["basic_payload"]
         if include_version:
-            ET.SubElement(parent, qn("e", "version")).text = item["version"]
+            next_ver, ver_err = self._next_patch_version(item.get("version"))
+            if ver_err or not next_ver:
+                raise ValueError(ver_err or "Invalid UDI-DI version for PATCH.")
+            ET.SubElement(parent, qn("e", "version")).text = next_ver
 
         self._append_identifier(parent, "udidi", "identifier", data.get("UDI-DI Code"), data.get("UDI-DI Issuing Entity"))
         status = ET.SubElement(parent, qn("udidi", "status"))
@@ -1530,7 +1612,11 @@ class BetaXMLExporter:
         )
         self._append_identifier(parent, "udidi", "basicUDIIdentifier", basic_code, basic_issuing_entity)
         mdn_codes = data.get("Nomenclature Code") or basic_payload.get("EMDN Code")
-        self._text(parent, "udidi", "MDNCodes", mdn_codes)
+        if mdn_codes not in (None, ""):
+            normalized_emdn, emdn_err = self._validate_emdn_codes(mdn_codes)
+            if emdn_err:
+                raise ValueError(emdn_err)
+            self._text(parent, "udidi", "MDNCodes", normalized_emdn)
 
         production_values = [code for field, code in PRODUCTION_IDENTIFIER_MAP.items() if self._is_true(data.get(field))]
         if production_values and profile not in {"MDEU", "IVDEU"}:
@@ -2016,8 +2102,41 @@ class BetaXMLExporter:
         # >0 = limited maximum number of reuses
         return "-1"
 
+    def _next_patch_version(self, value) -> tuple[str | None, str | None]:
+        """Convert user-provided current EUDAMED version (>=1) into next PATCH submission version (current + 1)."""
+        if value is None or isinstance(value, bool):
+            return None, "缺少当前版本号（请填写 EUDAMED 当前正整数版本号，例如 1；导出 PATCH XML 时自动提交当前版本+1）。"
+        if isinstance(value, float):
+            if not value.is_integer():
+                return None, f"当前版本号（{value}）必须为正整数（例如 1），不能包含小数。"
+            text = str(int(value))
+        else:
+            text = str(value).strip()
+        if not text:
+            return None, "缺少当前版本号（请填写 EUDAMED 当前正整数版本号，例如 1；导出 PATCH XML 时自动提交当前版本+1）。"
+        if not re.fullmatch(r"[+-]?\d+", text):
+            return None, f"当前版本号（{text}）必须为正整数（例如 1），导出 PATCH XML 时自动提交当前版本+1。"
+        current = int(text)
+        if current <= 0:
+            return None, f"当前版本号（{text}）必须为大于等于 1 的正整数（不使用 0 绕过平台版本一致性检查）。"
+        return str(current + 1), None
+
+    def _validate_emdn_codes(self, value) -> tuple[str, str | None]:
+        text = "" if value is None else str(value).strip()
+        if not text:
+            return "", "缺少 Nomenclature Code / EMDN Code。"
+        if re.search(r"[,;，；、]", text):
+            return "", "包含逗号/分号/顿号等非法分隔符，多个 EMDN 码请使用空格分隔（工具保留原输入不自动替换）。"
+        return " ".join(text.split()), None
+
     def _normalised_number_of_reuses(self, value):
-        text = str(value or "").strip()
+        if value is None or isinstance(value, bool):
+            return None
+        if isinstance(value, float):
+            if not value.is_integer():
+                return None
+            return str(int(value))
+        text = str(value).strip()
         if not text:
             return None
         compact = text.upper().replace(" ", "")

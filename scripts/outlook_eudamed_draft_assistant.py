@@ -363,9 +363,9 @@ def analyze_xml(path: Path) -> list[str]:
         findings.append(
             "可能原因：EUDAMED 上传页面选择的 service 与 XML 内部 service 不一致。请按导出文件名/manifest 选择相同 service，例如 UDI_DI.POST 不能用 UDI_DI.PATCH 上传。"
         )
-    if "fixed value of '3.0.30'" in lower:
+    if "fixed value of '3.0.36.1'" in lower or "fixed value of '3.0.30'" in lower:
         findings.append(
-            "可能原因：XML 仍使用旧 XSD/message version，例如 3.0.28；当前官方 production XSD 要求 3.0.30。请使用新版工具重新导出。"
+            "可能原因：XML 仍使用旧 XSD/message version，例如 3.0.30 或 3.0.28；当前官方 production XSD 要求 3.0.36.1。请使用新版工具重新导出。"
         )
     if "marketinfo:country" in lower and "facet-valid with respect to enumeration" in lower:
         findings.append(
@@ -447,6 +447,7 @@ def summarize_detail(code: str, detail: str) -> str:
     snippets = []
     for needle in (
         "Provided XML service",
+        "fixed value of '3.0.36.1'",
         "fixed value of '3.0.30'",
         "marketinfo:country",
         "basicudi:specialDevice",

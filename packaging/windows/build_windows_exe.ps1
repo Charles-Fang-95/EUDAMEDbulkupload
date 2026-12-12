@@ -29,6 +29,11 @@ if ($Console) {
     $ConsoleMode = "--console"
 }
 
+$TemplateZh = (& $Python -c "from local_beta.constants import TEMPLATE_FILENAME; print(TEMPLATE_FILENAME)").Trim()
+$TemplateEn = (& $Python -c "from local_beta.constants import TEMPLATE_EN_FILENAME; print(TEMPLATE_EN_FILENAME)").Trim()
+if (-not (Test-Path $TemplateZh)) { throw "Missing template: $TemplateZh" }
+if (-not (Test-Path $TemplateEn)) { throw "Missing English template: $TemplateEn" }
+
 & $Python -m PyInstaller `
     --noconfirm `
     --clean `
@@ -39,8 +44,8 @@ if ($Console) {
     --add-data "EUDAMED_TOOL_v2/lib;EUDAMED_TOOL_v2/lib" `
     --add-data "EUDAMED_TOOL_v2/validator.py;EUDAMED_TOOL_v2" `
     --add-data "official_docs/unpacked/xsd_production;official_docs/unpacked/xsd_production" `
-    --add-data "EUDAMED_Template_v2.15.xlsx;." `
-    --add-data "EUDAMED_Template_v2.15_EN.xlsx;." `
+    --add-data "${TemplateZh};." `
+    --add-data "${TemplateEn};." `
     --add-data "README.md;." `
     run_local_beta.py
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller build failed; refusing to archive stale artifacts" }

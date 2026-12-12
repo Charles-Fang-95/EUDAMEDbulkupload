@@ -3,7 +3,16 @@
 <xs:schema targetNamespace="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/Common/Decision/v1" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:dt="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/Common/Decision/v1" xmlns:comment="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/Common/Comment/v1" xmlns:commonbasic="https://ec.europa.eu/tools/eudamed/dtx/datamodel/CommonBasic/v1" elementFormDefault="qualified">
 	<xs:import namespace="https://ec.europa.eu/tools/eudamed/dtx/datamodel/CommonBasic/v1" schemaLocation="CommonBasicType.xsd"/>
 	<xs:import namespace="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/Common/Comment/v1" schemaLocation="CommentType.xsd"/>
+	<xs:complexType name="BaseDecisionType">
+		<xs:sequence>
+			<xs:element name="comments" type="comment:CommentsType" minOccurs="0" maxOccurs="1"/>
+			<xs:element name="date" type="xs:date" minOccurs="0" maxOccurs="1"/>
+			<xs:element name="ownerActorCode" type="commonbasic:stringSType" minOccurs="1" maxOccurs="1"/>
+		</xs:sequence>
+	</xs:complexType>
 	<xs:complexType name="DecisionType">
+		<xs:complexContent>
+			<xs:restriction base="dt:BaseDecisionType">
 		<xs:sequence>
 			<xs:element name="comments" type="comment:CommentsType" minOccurs="0" maxOccurs="1">
 				<xs:annotation>
@@ -25,6 +34,8 @@
 				</xs:annotation>
 			</xs:element>
 		</xs:sequence>
+			</xs:restriction>
+		</xs:complexContent>
 	</xs:complexType>
 	<xs:complexType name="DecisionsType">
 		<xs:sequence>

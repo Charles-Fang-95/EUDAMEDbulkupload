@@ -8,6 +8,7 @@
 		   xmlns:crtfscp="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/Certificate/Scope/v1"
 		   xmlns:actor="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Actor/v1"
 		   xmlns:doct="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/Common/Document/v1"
+		   xmlns:lsn="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/Common/LanguageSpecific/v1"
 		   elementFormDefault="qualified">
 
 	<xs:import namespace="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/Common/Document/v1" schemaLocation="../Common/DocumentType.xsd"/>
@@ -15,6 +16,14 @@
 	<xs:import namespace="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/Certificate/Scope/v1" schemaLocation="ScopeType.xsd"/>
 	<xs:import namespace="https://ec.europa.eu/tools/eudamed/dtx/datamodel/CommonBasic/v1" schemaLocation="../Common/CommonBasicType.xsd"/>
 	<xs:import namespace="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/v1" schemaLocation="../Entity.xsd"/>
+	<xs:import namespace="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/Common/LanguageSpecific/v1" schemaLocation="../Common/LanguageSpecificNameType.xsd"/>
+
+	<xs:complexType name="CertificateLanguagesType">
+		<xs:sequence>
+			<xs:element name="Languages" type="lsn:LanguageEnum" minOccurs="1" maxOccurs="unbounded"/>
+		</xs:sequence>
+	</xs:complexType>
+
 	<xs:complexType name="DirectiveCertificateType">
 		<xs:complexContent>
 			<xs:extension base="crtf:ConformityAssesmentType">
@@ -42,7 +51,11 @@
 					<xs:documentation>Does not include sterilised system/procedure pack(s)</xs:documentation>
 				</xs:annotation>
 			</xs:enumeration>
-			<xs:enumeration value="NOT_ONLY_SSoPP"/>
+			<xs:enumeration value="NOT_ONLY_SSoPP">
+			<xs:annotation>
+				<xs:documentation>Can include both sterilised system/procedure pack(s) and Manufacturers</xs:documentation>
+			</xs:annotation>
+			</xs:enumeration>
 			<xs:enumeration value="ONLY_SSoPP">
 				<xs:annotation>
 					<xs:documentation>Includes only sterilised system/procedure pack(s)</xs:documentation>

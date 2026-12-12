@@ -2,6 +2,21 @@
 
 本文件记录本地内测工具和 Excel template 的关键变更，便于对外发包、排查客户问题和回溯 EUDAMED 规则变化。
 
+## 1.0.8 - 2026-12-11
+
+- **适配 EUDAMED Production 2.36.2 / XSD 3.0.36.1（候选版本，待 Playground 实测后发布）**：
+  - 修复四段版本号识别（`3.0.36.1`）与本地 XML 属性解析；声明版本与本地 schema 独立比对，本地 schema 缺失、损坏或版本不一致时阻止导出，离线状态不再显示为与官方一致。
+  - 完整同步官方 Production XSD 3.0.36.1 整包（69 个 XSD + 1 个样例 XML，SHA-256 `caeb5050...`）并更新官方来源 manifest。
+  - 同步 `CountryEnum` 缩减后的 224 项国家代码，同时覆盖原始制造商 `Product Designer Country` 与 `Product Designer SRN` 国家前缀校验；`Market Info` 保持 32 项不变。旧模板/历史库含已移除国家码时保留原值并报出定位，不静默删改。
+  - 补齐 `Max Number of Reuses` 999999 上限拦截（`RULE-00160` / `integer-1ToMax`）并修复数字 `0` 被误判为空的缺陷。
+  - 落地 `RULE-00182` 与 `RULE-00187`（MDR Art. 52(4) WET）：修复 Class IIb 植入且非 WET 器械漏报证书提示的缺陷，区分必需提示与条件适用提示；限制非适用器械输出 `IIb_implantable_exceptions`。保留旧列键与历史 `FALSE` 不自动改写，请涉及 Class IIb 植入器械的用户按新版 WET 口径自行复核。
+  - 统一 `Basic_UDI.PATCH` / `UDI_DI.PATCH` 版本号合同：保留用户输入 EUDAMED 当前正整数版本号的语义，导出 XML 时自动计算并提交 `当前版本 + 1`（不改写库中当前版本，不使用 `0` 绕过一致性检查）。
+  - 预检拒绝逗号、分号、顿号等非法 EMDN 多码分隔符，保留原输入并提示使用空格分隔；导出时规范多余空白字符。
+  - 导出结果、历史记录与 ZIP manifest 记录目标环境、XSD 版本、schema 包哈希与工具版本；旧历史记录保留原文件并标注未知环境。
+  - 模板升级至 `v2.16`（中英文同步，兼容导入 `v2.15` 及更早受支持模板）；更新官方监控脚本（6 类官方文件 + `CountryEnum`/`NONEUCountryEnum` + 反斜杠 ZIP 安全解压）；在 GitHub Release 工作流新增独立 `validation` 门禁（强制安装 `lxml` 并执行全量 XSD 回归且禁止跳过）。
+  - 固定官方 XSD 的 Git 字节保留策略，避免换行转换导致跨平台整包哈希检查误报。
+  - **已知边界**：本工具暂不支持通过 `UDI_DI.PATCH` 显式删除远端已有 `Additional Description`，省略节点在远端的实际效果仍待 Playground 验证；本地预检非运行时 XSD 引擎校验，发布前须通过官方 XSD 回归与 Playground 实测。
+
 ## 1.0.7 - 2026-11-23
 
 - Excel 明确填写的 Basic 注册对象类别与本地产品库不同时，导入页列出每个 Basic 的工作表、行号、原类别和新类别。用户可一次确认按 Excel 更新并导入，或取消整批导入。

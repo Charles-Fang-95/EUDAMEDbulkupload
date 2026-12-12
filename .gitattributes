@@ -1,0 +1,2 @@
+# Preserve official schema bytes: runtime integrity checks use the original file contents.
+official_docs/unpacked/xsd_production/**/*.xsd -text

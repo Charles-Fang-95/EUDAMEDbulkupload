@@ -29,7 +29,10 @@ class ReleaseContractTests(unittest.TestCase):
         self.assertIn("EUDAMED_Local_Beta_Mac_arm64.zip", workflow)
         self.assertIn("EUDAMED_Local_Beta_Windows.zip", workflow)
         self.assertIn("Create final SHA-256 manifest", workflow)
-        self.assertIn("needs: build-macos", workflow)
+        self.assertIn("needs: validation", workflow)
+        self.assertIn("needs: [validation, build-macos]", workflow)
+        self.assertIn("lxml", workflow)
+        self.assertIn("Mandatory XSD regression gate", workflow)
         self.assertIn("actions/download-artifact@v8", workflow)
 
 

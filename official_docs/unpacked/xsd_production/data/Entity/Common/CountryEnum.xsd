@@ -29,8 +29,6 @@
             <xs:enumeration value="AR"/>
             <xs:enumeration value="AS"/>
             <xs:enumeration value="AU"/>
-            <xs:enumeration value="AW"/>
-            <xs:enumeration value="AX"/>
             <xs:enumeration value="AZ"/>
             <xs:enumeration value="BA"/>
             <xs:enumeration value="BB"/>
@@ -39,15 +37,12 @@
             <xs:enumeration value="BH"/>
             <xs:enumeration value="BI"/>
             <xs:enumeration value="BJ"/>
-            <xs:enumeration value="BL"/>
             <xs:enumeration value="BM"/>
             <xs:enumeration value="BN"/>
             <xs:enumeration value="BO"/>
-            <xs:enumeration value="BQ"/>
             <xs:enumeration value="BR"/>
             <xs:enumeration value="BS"/>
             <xs:enumeration value="BT"/>
-            <xs:enumeration value="BV"/>
             <xs:enumeration value="BW"/>
             <xs:enumeration value="BY"/>
             <xs:enumeration value="BZ"/>
@@ -80,20 +75,15 @@
             <xs:enumeration value="FJ"/>
             <xs:enumeration value="FK"/>
             <xs:enumeration value="FM"/>
-            <xs:enumeration value="FO"/>
             <xs:enumeration value="GA"/>
             <xs:enumeration value="GD"/>
             <xs:enumeration value="GE"/>
-            <xs:enumeration value="GF"/>
             <xs:enumeration value="GG"/>
             <xs:enumeration value="GH"/>
             <xs:enumeration value="GI"/>
-            <xs:enumeration value="GL"/>
             <xs:enumeration value="GM"/>
             <xs:enumeration value="GN"/>
-            <xs:enumeration value="GP"/>
             <xs:enumeration value="GQ"/>
-            <xs:enumeration value="GS"/>
             <xs:enumeration value="GT"/>
             <xs:enumeration value="GU"/>
             <xs:enumeration value="GW"/>
@@ -106,7 +96,6 @@
             <xs:enumeration value="IL"/>
             <xs:enumeration value="IM"/>
             <xs:enumeration value="IN"/>
-            <xs:enumeration value="IO"/>
             <xs:enumeration value="IQ"/>
             <xs:enumeration value="IR"/>
             <xs:enumeration value="JE"/>
@@ -135,7 +124,6 @@
             <xs:enumeration value="MC"/>
             <xs:enumeration value="MD"/>
             <xs:enumeration value="ME"/>
-            <xs:enumeration value="MF"/>
             <xs:enumeration value="MG"/>
             <xs:enumeration value="MH"/>
             <xs:enumeration value="MK"/>
@@ -144,9 +132,7 @@
             <xs:enumeration value="MN"/>
             <xs:enumeration value="MO"/>
             <xs:enumeration value="MP"/>
-            <xs:enumeration value="MQ"/>
             <xs:enumeration value="MR"/>
-            <xs:enumeration value="MS"/>
             <xs:enumeration value="MU"/>
             <xs:enumeration value="MV"/>
             <xs:enumeration value="MW"/>
@@ -154,7 +140,6 @@
             <xs:enumeration value="MY"/>
             <xs:enumeration value="MZ"/>
             <xs:enumeration value="NA"/>
-            <xs:enumeration value="NC"/>
             <xs:enumeration value="NE"/>
             <xs:enumeration value="NF"/>
             <xs:enumeration value="NG"/>
@@ -166,18 +151,13 @@
             <xs:enumeration value="OM"/>
             <xs:enumeration value="PA"/>
             <xs:enumeration value="PE"/>
-            <xs:enumeration value="PF"/>
             <xs:enumeration value="PG"/>
             <xs:enumeration value="PH"/>
             <xs:enumeration value="PK"/>
-            <xs:enumeration value="PM"/>
-            <xs:enumeration value="PN"/>
             <xs:enumeration value="PR"/>
-            <xs:enumeration value="PS"/>
             <xs:enumeration value="PW"/>
             <xs:enumeration value="PY"/>
             <xs:enumeration value="QA"/>
-            <xs:enumeration value="RE"/>
             <xs:enumeration value="RS"/>
             <xs:enumeration value="RU"/>
             <xs:enumeration value="RW"/>
@@ -187,7 +167,6 @@
             <xs:enumeration value="SD"/>
             <xs:enumeration value="SG"/>
             <xs:enumeration value="SH"/>
-            <xs:enumeration value="SJ"/>
             <xs:enumeration value="SL"/>
             <xs:enumeration value="SM"/>
             <xs:enumeration value="SN"/>
@@ -196,12 +175,9 @@
             <xs:enumeration value="SS"/>
             <xs:enumeration value="ST"/>
             <xs:enumeration value="SV"/>
-            <xs:enumeration value="SX"/>
             <xs:enumeration value="SY"/>
             <xs:enumeration value="SZ"/>
-            <xs:enumeration value="TC"/>
             <xs:enumeration value="TD"/>
-            <xs:enumeration value="TF"/>
             <xs:enumeration value="TG"/>
             <xs:enumeration value="TH"/>
             <xs:enumeration value="TJ"/>
@@ -232,10 +208,8 @@
             <xs:enumeration value="VI"/>
             <xs:enumeration value="VN"/>
             <xs:enumeration value="VU"/>
-            <xs:enumeration value="WF"/>
             <xs:enumeration value="WS"/>
             <xs:enumeration value="YE"/>
-            <xs:enumeration value="YT"/>
             <xs:enumeration value="ZA"/>
             <xs:enumeration value="ZM"/>
             <xs:enumeration value="ZW"/>
@@ -264,8 +238,6 @@
             <xs:enumeration value="AS"/>
             <xs:enumeration value="AT"/>
             <xs:enumeration value="AU"/>
-            <xs:enumeration value="AW"/>
-            <xs:enumeration value="AX"/>
             <xs:enumeration value="AZ"/>
             <xs:enumeration value="BA"/>
             <xs:enumeration value="BB"/>
@@ -276,14 +248,12 @@
             <xs:enumeration value="BH"/>
             <xs:enumeration value="BI"/>
             <xs:enumeration value="BJ"/>
-            <xs:enumeration value="BL"/>
             <xs:enumeration value="BM"/>
             <xs:enumeration value="BN"/>
             <xs:enumeration value="BO"/>
             <xs:enumeration value="BR"/>
             <xs:enumeration value="BS"/>
             <xs:enumeration value="BT"/>
-            <xs:enumeration value="BV"/>
             <xs:enumeration value="BW"/>
             <xs:enumeration value="BY"/>
             <xs:enumeration value="BZ"/>
@@ -324,21 +294,16 @@
             <xs:enumeration value="FJ"/>
             <xs:enumeration value="FK"/>
             <xs:enumeration value="FM"/>
-            <xs:enumeration value="FO"/>
             <xs:enumeration value="FR"/>
             <xs:enumeration value="GA"/>
             <xs:enumeration value="GD"/>
             <xs:enumeration value="GE"/>
-            <xs:enumeration value="GF"/>
             <xs:enumeration value="GG"/>
             <xs:enumeration value="GH"/>
             <xs:enumeration value="GI"/>
-            <xs:enumeration value="GL"/>
             <xs:enumeration value="GM"/>
             <xs:enumeration value="GN"/>
-            <xs:enumeration value="GP"/>
             <xs:enumeration value="GQ"/>
-            <xs:enumeration value="GS"/>
             <xs:enumeration value="GT"/>
             <xs:enumeration value="GU"/>
             <xs:enumeration value="GW"/>
@@ -354,7 +319,6 @@
             <xs:enumeration value="IL"/>
             <xs:enumeration value="IM"/>
             <xs:enumeration value="IN"/>
-            <xs:enumeration value="IO"/>
             <xs:enumeration value="IQ"/>
             <xs:enumeration value="IR"/>
             <xs:enumeration value="IS"/>
@@ -389,7 +353,6 @@
             <xs:enumeration value="MC"/>
             <xs:enumeration value="MD"/>
             <xs:enumeration value="ME"/>
-            <xs:enumeration value="MF"/>
             <xs:enumeration value="MG"/>
             <xs:enumeration value="MH"/>
             <xs:enumeration value="MK"/>
@@ -398,9 +361,7 @@
             <xs:enumeration value="MN"/>
             <xs:enumeration value="MO"/>
             <xs:enumeration value="MP"/>
-            <xs:enumeration value="MQ"/>
             <xs:enumeration value="MR"/>
-            <xs:enumeration value="MS"/>
             <xs:enumeration value="MT"/>
             <xs:enumeration value="MU"/>
             <xs:enumeration value="MV"/>
@@ -409,7 +370,6 @@
             <xs:enumeration value="MY"/>
             <xs:enumeration value="MZ"/>
             <xs:enumeration value="NA"/>
-            <xs:enumeration value="NC"/>
             <xs:enumeration value="NE"/>
             <xs:enumeration value="NF"/>
             <xs:enumeration value="NG"/>
@@ -423,20 +383,15 @@
             <xs:enumeration value="OM"/>
             <xs:enumeration value="PA"/>
             <xs:enumeration value="PE"/>
-            <xs:enumeration value="PF"/>
             <xs:enumeration value="PG"/>
             <xs:enumeration value="PH"/>
             <xs:enumeration value="PK"/>
             <xs:enumeration value="PL"/>
-            <xs:enumeration value="PM"/>
-            <xs:enumeration value="PN"/>
             <xs:enumeration value="PR"/>
-            <xs:enumeration value="PS"/>
             <xs:enumeration value="PT"/>
             <xs:enumeration value="PW"/>
             <xs:enumeration value="PY"/>
             <xs:enumeration value="QA"/>
-            <xs:enumeration value="RE"/>
             <xs:enumeration value="RO"/>
             <xs:enumeration value="RS"/>
             <xs:enumeration value="RU"/>
@@ -449,7 +404,6 @@
             <xs:enumeration value="SG"/>
             <xs:enumeration value="SH"/>
             <xs:enumeration value="SI"/>
-            <xs:enumeration value="SJ"/>
             <xs:enumeration value="SK"/>
             <xs:enumeration value="SL"/>
             <xs:enumeration value="SM"/>
@@ -461,9 +415,7 @@
             <xs:enumeration value="SV"/>
             <xs:enumeration value="SY"/>
             <xs:enumeration value="SZ"/>
-            <xs:enumeration value="TC"/>
             <xs:enumeration value="TD"/>
-            <xs:enumeration value="TF"/>
             <xs:enumeration value="TG"/>
             <xs:enumeration value="TH"/>
             <xs:enumeration value="TJ"/>
@@ -499,7 +451,6 @@
             <xs:enumeration value="VI"/>
             <xs:enumeration value="VN"/>
             <xs:enumeration value="VU"/>
-            <xs:enumeration value="WF"/>
             <xs:enumeration value="WS"/>
             <xs:enumeration value="XI">
                 <xs:annotation>
@@ -507,7 +458,6 @@
                 </xs:annotation>
             </xs:enumeration>
             <xs:enumeration value="YE"/>
-            <xs:enumeration value="YT"/>
             <xs:enumeration value="ZA"/>
             <xs:enumeration value="ZM"/>
             <xs:enumeration value="ZW"/>

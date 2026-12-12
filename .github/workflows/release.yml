@@ -27,8 +27,57 @@ permissions:
   contents: write  # 用 GITHUB_TOKEN 创建 Release / tag / 上传附件
 
 jobs:
+  validation:
+    name: Validate code, unit tests, and official XSD regression
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+
+      - name: Install validation dependencies (openpyxl + lxml)
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install openpyxl et_xmlfile lxml
+
+      - name: Compile Python sources
+        run: python3 -m compileall local_beta EUDAMED_TOOL_v2/validator.py
+
+      - name: Run full unittest suite and enforce mandatory lxml XSD regression
+        run: |
+          python3 - <<'PY'
+          import sys
+          import unittest
+          import lxml.etree  # noqa: F401 - fail immediately if lxml is missing
+
+          loader = unittest.defaultTestLoader
+          all_suite = loader.discover("tests")
+          runner = unittest.TextTestRunner(verbosity=2)
+          all_result = runner.run(all_suite)
+          if not all_result.wasSuccessful():
+              sys.exit(1)
+
+          import tests.test_xsd_validation as xsd_mod
+          xsd_suite = loader.loadTestsFromModule(xsd_mod)
+          xsd_result = runner.run(xsd_suite)
+          if xsd_result.testsRun <= 0 or xsd_result.failures or xsd_result.errors or xsd_result.skipped:
+              print(
+                  f"Mandatory XSD regression gate failed: run={xsd_result.testsRun}, "
+                  f"failures={len(xsd_result.failures)}, errors={len(xsd_result.errors)}, "
+                  f"skipped={len(xsd_result.skipped)}",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+          print(f"Mandatory XSD regression gate passed: {xsd_result.testsRun} tests, 0 skipped.")
+          PY
+
   build-macos:
     name: Build macOS Apple Silicon package
+    needs: validation
     runs-on: macos-15
     steps:
       - name: Checkout
@@ -94,7 +143,7 @@ jobs:
 
   build-and-release:
     name: Build Windows package and publish Release
-    needs: build-macos
+    needs: [validation, build-macos]
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -128,7 +177,11 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
           echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
-          echo "Resolved version: $VERSION (prerelease=$PRERELEASE)"
+          TPL_ZH=$(python -c "from local_beta.constants import TEMPLATE_FILENAME; print(TEMPLATE_FILENAME)")
+          TPL_EN=$(python -c "from local_beta.constants import TEMPLATE_EN_FILENAME; print(TEMPLATE_EN_FILENAME)")
+          echo "template_zh=$TPL_ZH" >> "$GITHUB_OUTPUT"
+          echo "template_en=$TPL_EN" >> "$GITHUB_OUTPUT"
+          echo "Resolved version: $VERSION (prerelease=$PRERELEASE, templates=$TPL_ZH / $TPL_EN)"
 
       - name: Validate version matches code and CHANGELOG
         shell: bash
@@ -153,6 +206,8 @@ jobs:
         shell: bash
         env:
           V: ${{ steps.ver.outputs.version }}
+          TPL_ZH: ${{ steps.ver.outputs.template_zh }}
+          TPL_EN: ${{ steps.ver.outputs.template_en }}
           PYTHONIOENCODING: utf-8  # Windows runner stdout 默认是 cp1252，遇到 CHANGELOG 中文会崩
         run: |
           set -euo pipefail
@@ -172,6 +227,8 @@ jobs:
           body = m.group(0).strip() if m else ""
           if not body:
               raise SystemExit(f"未在 CHANGELOG.md 抓到 {version} 章节")
+          tpl_zh = os.environ["TPL_ZH"]
+          tpl_en = os.environ["TPL_EN"]
           guide = "\n".join([
               "## How to download and use",
               "",
@@ -179,14 +236,14 @@ jobs:
               "2. Apple Silicon Mac: download `EUDAMED_Local_Beta_Mac_arm64.zip`, extract it, and open `EUDAMED Local Beta.app`.",
               "3. The Mac build is ad-hoc signed and not Apple-notarized. It requires macOS 13+ and Python 3.10+; on first launch, Control-click the app and choose Open if Gatekeeper asks for confirmation.",
               "4. Upgrading on Windows: quit the old tool, extract the new ZIP into a fresh folder, then copy the entire `local_beta_data` folder from beside the old .exe to beside the new .exe before launch. On Mac, quit and replace the app under the same account. If you use `EUDAMED_DATA_DIR`, keep the existing path.",
-              "5. Download `EUDAMED_Template_v2.15.xlsx` for the Chinese template or `EUDAMED_Template_v2.15_EN.xlsx` for the English template.",
+              f"5. Download `{tpl_zh}` for the Chinese template or `{tpl_en}` for the English template.",
               "",
               "中文说明：",
               "1. Windows：下载 `EUDAMED_Local_Beta_Windows.zip`，完整解压后运行启动程序。",
               "2. Apple 芯片 Mac：下载 `EUDAMED_Local_Beta_Mac_arm64.zip`，解压后打开 `EUDAMED Local Beta.app`。",
               "3. Mac 包使用本地签名、未经 Apple 公证，需要 macOS 13+ 和 Python 3.10+；首次启动如被 Gatekeeper 拦截，请按住 Control 点击应用并选择“打开”。",
               "4. Windows 更新：退出旧工具，将新版完整解压到新目录，首次启动前把旧 .exe 旁的整个 `local_beta_data` 文件夹复制到新 .exe 旁边。Mac 退出后在同一账户下替换应用即可。若已设置 `EUDAMED_DATA_DIR`，请沿用原路径。",
-              "5. 中文模板下载 `EUDAMED_Template_v2.15.xlsx`，英文模板下载 `EUDAMED_Template_v2.15_EN.xlsx`。",
+              f"5. 中文模板下载 `{tpl_zh}`，英文模板下载 `{tpl_en}`。",
           ])
           body = guide.strip() + "\n\n" + body
           with open("release_notes.md", "w", encoding="utf-8") as f:
@@ -214,6 +271,8 @@ jobs:
         shell: bash
         env:
           VERSION: ${{ steps.ver.outputs.version }}
+          TPL_ZH: ${{ steps.ver.outputs.template_zh }}
+          TPL_EN: ${{ steps.ver.outputs.template_en }}
         run: |
           set -euo pipefail
           python - <<'PY'
@@ -225,8 +284,8 @@ jobs:
           assets = [
               Path("dist/EUDAMED_Local_Beta_Windows.zip"),
               Path("dist/EUDAMED_Local_Beta_Mac_arm64.zip"),
-              Path("EUDAMED_Template_v2.15.xlsx"),
-              Path("EUDAMED_Template_v2.15_EN.xlsx"),
+              Path(os.environ["TPL_ZH"]),
+              Path(os.environ["TPL_EN"]),
           ]
           lines = []
           for asset in assets:
@@ -242,13 +301,16 @@ jobs:
 
       - name: Verify build artifacts
         shell: bash
+        env:
+          TPL_ZH: ${{ steps.ver.outputs.template_zh }}
+          TPL_EN: ${{ steps.ver.outputs.template_en }}
         run: |
           set -euo pipefail
           test -f "dist/EUDAMED_Local_Beta_Windows.zip" || { echo "::error::Windows ZIP 未生成"; exit 1; }
           test -f "dist/EUDAMED_Local_Beta_Mac_arm64.zip" || { echo "::error::Mac ZIP 未从 macOS job 下载"; exit 1; }
           test -f "dist/SHA256SUMS-${{ steps.ver.outputs.version }}.txt" || { echo "::error::SHA-256 文件缺失"; exit 1; }
-          test -f "EUDAMED_Template_v2.15.xlsx" || { echo "::error::模板 xlsx 缺失"; exit 1; }
-          test -f "EUDAMED_Template_v2.15_EN.xlsx" || { echo "::error::英文模板 xlsx 缺失"; exit 1; }
+          test -f "$TPL_ZH" || { echo "::error::模板 xlsx 缺失: $TPL_ZH"; exit 1; }
+          test -f "$TPL_EN" || { echo "::error::英文模板 xlsx 缺失: $TPL_EN"; exit 1; }
           ls -la dist/
 
       - name: Create or update GitHub Release
@@ -258,6 +320,8 @@ jobs:
           TAG: ${{ steps.ver.outputs.tag }}
           VERSION: ${{ steps.ver.outputs.version }}
           PRERELEASE: ${{ steps.ver.outputs.prerelease }}
+          TPL_ZH: ${{ steps.ver.outputs.template_zh }}
+          TPL_EN: ${{ steps.ver.outputs.template_en }}
         run: |
           set -euo pipefail
           TITLE="$TAG"
@@ -271,8 +335,8 @@ jobs:
               "dist/EUDAMED_Local_Beta_Windows.zip" \
               "dist/EUDAMED_Local_Beta_Mac_arm64.zip" \
               "dist/SHA256SUMS-${VERSION}.txt" \
-              "EUDAMED_Template_v2.15.xlsx" \
-              "EUDAMED_Template_v2.15_EN.xlsx" \
+              "$TPL_ZH" \
+              "$TPL_EN" \
               --clobber
           else
             # 不带 --target 时，workflow_dispatch 会在当前 commit 上自动创建 tag
@@ -284,8 +348,8 @@ jobs:
               "dist/EUDAMED_Local_Beta_Windows.zip" \
               "dist/EUDAMED_Local_Beta_Mac_arm64.zip" \
               "dist/SHA256SUMS-${VERSION}.txt" \
-              "EUDAMED_Template_v2.15.xlsx" \
-              "EUDAMED_Template_v2.15_EN.xlsx"
+              "$TPL_ZH" \
+              "$TPL_EN"
           fi
 
           echo "Release URL:"
@@ -301,6 +365,8 @@ jobs:
           TAG: ${{ steps.ver.outputs.tag }}
           VERSION: ${{ steps.ver.outputs.version }}
           PRERELEASE: ${{ steps.ver.outputs.prerelease }}
+          TPL_ZH: ${{ steps.ver.outputs.template_zh }}
+          TPL_EN: ${{ steps.ver.outputs.template_en }}
           TARGET_COMMITISH: main
         run: |
           set -euo pipefail
@@ -331,8 +397,8 @@ jobs:
           title = tag
           notes = pathlib.Path("release_notes.md").read_text(encoding="utf-8")
           assets = [
-              pathlib.Path("EUDAMED_Template_v2.15.xlsx"),
-              pathlib.Path("EUDAMED_Template_v2.15_EN.xlsx"),
+              pathlib.Path(os.environ["TPL_ZH"]),
+              pathlib.Path(os.environ["TPL_EN"]),
               pathlib.Path("dist/EUDAMED_Local_Beta_Windows.zip"),
               pathlib.Path("dist/EUDAMED_Local_Beta_Mac_arm64.zip"),
               pathlib.Path(f"dist/SHA256SUMS-{version}.txt"),

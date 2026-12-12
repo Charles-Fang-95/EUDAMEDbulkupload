@@ -10,6 +10,7 @@
 		   xmlns:mktinfo="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/MktInfo/v1"
 		   xmlns:pd="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/PD/v1"
 		   xmlns:sscp="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/SSCP/v1"
+		   xmlns:postsscp="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/SSCP/PostSSCPType/v1"
 		   xmlns:cecp="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/Certificate/Cecp/v1"
 		   xmlns:certificate="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/Certificate/IssuedCertificate/v1"
 		   xmlns:appcrtf="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/Certificate/ApplicationCertificate/v1"
@@ -20,10 +21,12 @@
 		   xmlns:vigbase="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/Vigilance"
 		   xmlns:ocm="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/OCM/v1"
 		   xmlns:postcrtf="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/Certificate/PostCertificateType/v1"
+		   xmlns:putcrtf="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/Certificate/PutCertificateType/v1"
 		   xmlns:refcrtf="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/Certificate/RefusedCertificate/v1"
 		   elementFormDefault="qualified">
 
 	<xs:import namespace="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/SSCP/v1" schemaLocation="../../data/Entity/SSCP/SSCPType.xsd"/>
+	<xs:import namespace="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/SSCP/PostSSCPType/v1" schemaLocation="../../data/Entity/SSCP/PostSSCPType.xsd"/>
 	<xs:import namespace="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/Certificate/Cecp/v1" schemaLocation="../../data/Entity/Certificate/CECPType.xsd"/>
 	<xs:import namespace="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/MktInfo/v1" schemaLocation="../../data/Entity/MarketInfo.xsd"/>
 	<xs:import namespace="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/PD/v1" schemaLocation="../../data/Entity/ProductDesigner.xsd"/>
@@ -45,6 +48,7 @@
 	<xs:import namespace="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/Vigilance" schemaLocation="../../data/Entity/Vigilance/vigilance.xsd"/>
 	<xs:import namespace="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/OCM/v1" schemaLocation="../../data/Entity/OldCustomMadeDevice.xsd"/>
 	<xs:import namespace="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/Certificate/PostCertificateType/v1" schemaLocation="../../data/Entity/Certificate/PostCertificateType.xsd"/>
+	<xs:import namespace="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/Certificate/PutCertificateType/v1" schemaLocation="../../data/Entity/Certificate/PutCertificateType.xsd"/>
 	<xs:import namespace="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/Certificate/RefusedCertificate/v1" schemaLocation="../../data/Entity/Certificate/RefusedCertificateType.xsd"/>
 
 	<xs:complexType name="AcknowledgementType">
@@ -200,7 +204,7 @@
 			<xs:element name="payload" type="m:CoreEntityPayloadType" minOccurs="1" maxOccurs="1"/>
 			<xs:element name="sender" type="m:EndpointType" minOccurs="1" maxOccurs="1"/>
 		</xs:sequence>
-		<xs:attribute name="version" use="required" fixed="3.0.30" type="xs:string">
+		<xs:attribute name="version" use="required" fixed="3.0.36.1" type="xs:string">
 			<xs:annotation>
 				<xs:documentation>Version of the XSD model schema against the current entities are validated.</xs:documentation>
 			</xs:annotation>
@@ -272,6 +276,7 @@
 				<xs:element ref="pd:DTXProductDesigner" minOccurs="1" maxOccurs="300"/>
 				<xs:element ref="device:DTXPackageUDI" minOccurs="1" maxOccurs="300"/>
 				<xs:element ref="sscp:SSCP" minOccurs="1" maxOccurs="300"/>
+				<xs:element ref="postsscp:PostSSCP" minOccurs="1" maxOccurs="300"/>
 				<xs:element ref="cecp:CECP" minOccurs="1" maxOccurs="300"/>
 				<xs:element ref="device:UDIDIData" minOccurs="1" maxOccurs="300"/>
 				<xs:element ref="certificate:IssuedCertificate" minOccurs="1" maxOccurs="300"/>
@@ -284,6 +289,7 @@
 				<xs:element ref="ocm:OldCustomMadeDevice" minOccurs="1" maxOccurs="unbounded" />
                 <xs:element ref="device:DeviceAll" minOccurs="1" maxOccurs="1"/>
 				<xs:element ref="postcrtf:PostCertificate" minOccurs="1" maxOccurs="unbounded" />
+				<xs:element ref="putcrtf:PutCertificate" minOccurs="1" maxOccurs="unbounded" />
 				<xs:element ref="refcrtf:RefusedCertificate" minOccurs="1" maxOccurs="unbounded" />
 			</xs:choice>
 		</xs:sequence>

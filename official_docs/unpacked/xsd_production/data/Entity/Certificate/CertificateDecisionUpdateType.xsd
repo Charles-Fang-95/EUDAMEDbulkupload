@@ -14,7 +14,7 @@
     <xs:import namespace="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/Common/LanguageSpecific/v1" schemaLocation="../Common/LanguageSpecificNameType.xsd"/>
     <xs:complexType name="CertificateStatusChangeDecisionType">
         <xs:complexContent>
-            <xs:extension base="dt:DecisionType">
+            <xs:extension base="dt:BaseDecisionType">
                 <xs:sequence>
                     <xs:element name="statusChangeDecisionDocuments" type="doct:DocumentsType" minOccurs="0" maxOccurs="1"/>
                     <xs:element name="statusChangeReason" type="crtfdecisionupdate:CertificateStatusChangeReasonEnum" minOccurs="0" maxOccurs="unbounded"/>

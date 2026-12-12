@@ -813,7 +813,7 @@ def import_page(message: str = "", result: dict | None = None, message_level: st
         if result.get("normalized_filename"):
             normalized_link = (
                 f'<p><a class="button primary" href="/download/{esc(result["normalized_filename"])}">'
-                f'{t("下载规范化 v2.15 模板副本", "Download normalized v2.15 workbook")}</a></p>'
+                f'{t(f"下载规范化 {TEMPLATE_VERSION} 模板副本", f"Download normalized {TEMPLATE_VERSION} workbook")}</a></p>'
                 f'<p class="muted">{t("原始上传文件未被覆盖；副本保留 Local Record ID 和计算输入，并写入最终 B-/D-/UDI-DI 关联。", "The uploaded workbook was not overwritten. The copy retains Local Record ID and calculation input and fills final B-/D-/UDI-DI links.")}</p>'
             )
         import_id = result.get("import_id")
@@ -1538,23 +1538,33 @@ def upload_guidance(service_type: str) -> str:
 def history_page(exports: list) -> str:
     rows = []
     for item in exports:
+        meta = {}
+        raw_validation = item["validation_json"] if "validation_json" in item.keys() else ""
+        if raw_validation:
+            try:
+                meta = json.loads(raw_validation)
+            except (TypeError, ValueError):
+                meta = {}
+        env_label = meta.get("target_environment") or t("未知", "unknown")
+        schema_ver = meta.get("schema_version") or t("未知", "unknown")
         rows.append(
             f"""
             <tr>
               <td>{item['id']}</td>
               <td>{esc(SERVICE_LABELS.get(item['service_type'], item['service_type']))}</td>
+              <td>{esc(env_label)} / {esc(schema_ver)}</td>
               <td>{esc(item['record_count'])}</td>
               <td>{esc(display_time(item['created_at']))}</td>
               <td><a href="/download/{esc(Path(item['file_path']).name)}">{t('下载 XML', 'Download XML')}</a></td>
             </tr>
             """
         )
-    table = "".join(rows) or f'<tr><td colspan="5"><div class="empty-state">{t("还没有导出记录。去导出任务生成第一个 XML。", "No exports yet. Go to Export to generate the first XML.")} <a class="button primary" href="/export">{t("去导出任务", "Go to export")}</a></div></td></tr>'
+    table = "".join(rows) or f'<tr><td colspan="6"><div class="empty-state">{t("还没有导出记录。去导出任务生成第一个 XML。", "No exports yet. Go to Export to generate the first XML.")} <a class="button primary" href="/export">{t("去导出任务", "Go to export")}</a></div></td></tr>'
     body = f"""
     <section class="panel">
       <h1>{t('导出历史', 'Export History')}</h1>
       <div class="table-wrap"><table>
-        <thead><tr><th>ID</th><th>Service</th><th>{t('条数', 'Count')}</th><th>{t('时间', 'Time')}</th><th>{t('文件', 'File')}</th></tr></thead>
+        <thead><tr><th>ID</th><th>Service</th><th>{t('环境 / XSD', 'Env / XSD')}</th><th>{t('条数', 'Count')}</th><th>{t('时间', 'Time')}</th><th>{t('文件', 'File')}</th></tr></thead>
         <tbody>{table}</tbody>
       </table></div>
     </section>
@@ -2208,7 +2218,10 @@ def shutdown_page() -> str:
 
 def xsd_version_page(report: dict) -> str:
     status_label = {
-        "ok": t("一致", "Consistent"),
+        "ok": t("与官方一致", "Matches official"),
+        "local_only": t("仅本地一致（未联网核对官方）", "Local match only (offline)"),
+        "missing_local": t("本地 XSD 缺失或损坏", "Local XSD missing/corrupt"),
+        "corrupt_local": t("本地 XSD 整包不完整或哈希不符", "Local XSD bundle incomplete/corrupt"),
         "mismatch": t("不一致", "Mismatch"),
         "unknown": t("无法确认", "Unknown"),
     }.get(report["status"], t("无法确认", "Unknown"))
@@ -2220,13 +2233,15 @@ def xsd_version_page(report: dict) -> str:
       <p><span class="{status_class}">{esc(status_label)}</span></p>
       <div class="table-wrap"><table>
         <tbody>
-          <tr><th>{t('工具当前版本', 'Tool XSD version')}</th><td>{esc(report.get('tool_version'))}</td></tr>
-          <tr><th>{t('本地官方 XSD 包版本', 'Local official XSD version')}</th><td>{esc(report.get('local_xsd_version') or t('未找到', 'not found'))}</td></tr>
+          <tr><th>{t('目标环境', 'Target environment')}</th><td>{esc(report.get('target_environment') or 'production')}</td></tr>
+          <tr><th>{t('工具声明版本', 'Declared XSD version')}</th><td>{esc(report.get('tool_version'))}</td></tr>
+          <tr><th>{t('本地官方 XSD 包版本', 'Local official XSD version')}</th><td>{esc(report.get('local_xsd_version') or t('未找到/无法解析', 'not found / unreadable'))}</td></tr>
           <tr><th>{t('官方技术文档页版本', 'Official documentation version')}</th><td>{esc(report.get('official_xsd_version') or t('未识别', 'not detected'))}</td></tr>
           <tr><th>{t('官方页面', 'Official page')}</th><td><a href="{esc(report.get('official_url'))}">{esc(report.get('official_url'))}</a></td></tr>
         </tbody>
       </table></div>
       {error}
+      <p class="muted">{t('说明：导出预检为本地业务规则检查，非运行时 XSD 引擎校验；发版前须通过官方 XSD 回归测试。', 'Note: export preflight runs local business rules (not a runtime XSD engine); official XSD regression is enforced before release.')}</p>
       <p><a class="button" href="/xsd-version">{t('重新检查', 'Re-check')}</a></p>
     </section>
     """
@@ -2236,7 +2251,10 @@ def xsd_version_page(report: dict) -> str:
 def xsd_panel(report: dict) -> str:
     status = report.get("status", "unknown")
     label = {
-        "ok": t("版本一致", "Version OK"),
+        "ok": t("与官方一致", "Matches official"),
+        "local_only": t("仅本地一致（离线）", "Local OK (offline)"),
+        "missing_local": t("本地 XSD 缺失", "Local XSD missing"),
+        "corrupt_local": t("本地 XSD 整包异常", "Local XSD bundle corrupt"),
         "mismatch": t("版本不一致", "Version mismatch"),
         "unknown": t("离线确认", "Offline check"),
     }.get(status, t("离线确认", "Offline check"))

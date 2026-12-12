@@ -1,6 +1,6 @@
-<?xml version="1.0" encoding="UTF-8" standalone="yes"?><?xml-stylesheet type="text/xsl" href="/tools/eudamed/dtx/xslt/index.xsl"?>
-<xs:schema xmlns:vigbase="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/Vigilance" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/Vigilance/v1"
-    xmlns:vig="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/Vigilance/v1" targetNamespace="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/Vigilance/v1" elementFormDefault="qualified">
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<?xml-stylesheet type="text/xsl" href="/tools/eudamed/dtx/xslt/index.xsl"?>
+<xs:schema xmlns:vigbase="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/Vigilance" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/Vigilance/v1" xmlns:vig="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/Vigilance/v1" targetNamespace="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/Vigilance/v1" elementFormDefault="qualified">
     <xs:include schemaLocation="vigilance-commons.xsd"/>
     <xs:import namespace="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/Vigilance" schemaLocation="../vigilance.xsd"/>
     <xs:complexType name="initialReporterContact_AddressType">
@@ -78,6 +78,42 @@
             </xs:restriction>
         </xs:complexContent>
     </xs:complexType>
+    <xs:complexType name="mfrContact_ContactMdrType">
+        <xs:complexContent>
+            <xs:restriction base="ContactMdrType">
+                <xs:sequence>
+                    <xs:element name="firstName" type="xs:string" minOccurs="0"/>
+                    <xs:element name="familyName" type="xs:string" minOccurs="0"/>
+                    <xs:element name="electronicMail" type="xs:string" minOccurs="0"/>
+                    <xs:element name="telephone" type="xs:string" minOccurs="0"/>
+                </xs:sequence>
+            </xs:restriction>
+        </xs:complexContent>
+    </xs:complexType>
+    <xs:complexType name="arContact_ContactMdrType">
+        <xs:complexContent>
+            <xs:restriction base="ContactMdrType">
+                <xs:sequence>
+                    <xs:element name="firstName" type="xs:string" minOccurs="0"/>
+                    <xs:element name="familyName" type="xs:string" minOccurs="0"/>
+                    <xs:element name="electronicMail" type="xs:string" minOccurs="0"/>
+                    <xs:element name="telephone" type="xs:string" minOccurs="0"/>
+                </xs:sequence>
+            </xs:restriction>
+        </xs:complexContent>
+    </xs:complexType>
+    <xs:complexType name="otherPsrContact_ContactMdrType">
+        <xs:complexContent>
+            <xs:restriction base="ContactMdrType">
+                <xs:sequence>
+                    <xs:element name="firstName" type="xs:string" minOccurs="0"/>
+                    <xs:element name="familyName" type="xs:string" minOccurs="0"/>
+                    <xs:element name="electronicMail" type="xs:string" minOccurs="0"/>
+                    <xs:element name="telephone" type="xs:string" minOccurs="0"/>
+                </xs:sequence>
+            </xs:restriction>
+        </xs:complexContent>
+    </xs:complexType>
     <xs:complexType name="fsca_2Type">
         <xs:complexContent>
             <xs:extension base="vigbase:DataType">
@@ -145,7 +181,7 @@
                                                         <xs:element name="fscaQAInternalTestingsSection" minOccurs="0">
                                                             <xs:complexType>
                                                                 <xs:sequence>
-                                                                    <xs:element name="fscaDecisionQATestingApplicable" type="xs:boolean" minOccurs="0"/>
+                                                                    <xs:element name="fscaDecisionQATestingApplicable" type="xs:boolean"/>
                                                                     <xs:element name="fscaQAReferenceID" type="vigbase:stringOrdinal" minOccurs="0" maxOccurs="unbounded"/>
                                                                 </xs:sequence>
                                                             </xs:complexType>
@@ -160,7 +196,7 @@
                                                         <xs:element name="fscaTrendReferenceSection" minOccurs="0">
                                                             <xs:complexType>
                                                                 <xs:sequence>
-                                                                    <xs:element name="fscaDecisionTrendApplicable" type="xs:boolean" minOccurs="0"/>
+                                                                    <xs:element name="fscaDecisionTrendApplicable" type="xs:boolean"/>
                                                                     <xs:element name="fscaTrendIReferenceID" type="vigbase:stringOrdinal" minOccurs="0" maxOccurs="unbounded"/>
                                                                 </xs:sequence>
                                                             </xs:complexType>
@@ -175,7 +211,7 @@
                                                         <xs:element name="fscaDecisionPsurSection" minOccurs="0">
                                                             <xs:complexType>
                                                                 <xs:sequence>
-                                                                    <xs:element name="fscaDecisionPsurApplicable" type="xs:boolean" minOccurs="0"/>
+                                                                    <xs:element name="fscaDecisionPsurApplicable" type="xs:boolean"/>
                                                                     <xs:element name="fscapsurID" type="vigbase:stringOrdinal" minOccurs="0" maxOccurs="unbounded"/>
                                                                 </xs:sequence>
                                                             </xs:complexType>
@@ -204,11 +240,6 @@
                                                         </xs:element>
                                                     </xs:sequence>
                                                 </xs:complexType>
-                                            </xs:element>
-                                            <xs:element name="subcontractorDetails" type="xs:string" minOccurs="0">
-                                                <xs:annotation>
-                                                    <xs:documentation>BR-VGL-020</xs:documentation>
-                                                </xs:annotation>
                                             </xs:element>
                                             <xs:element name="submitterInformationSection" minOccurs="0">
                                                 <xs:complexType>
@@ -406,11 +437,15 @@
                                             <xs:element name="causeInvestigationIMDRFSection">
                                                 <xs:complexType>
                                                     <xs:sequence>
-                                                        <xs:element name="imdrfCodeAnnexB" type="ENUM_IMDRF_B_TYPE_ORDINAL" maxOccurs="unbounded"/>
+                                                        <xs:element name="imdrfCodeAnnexB" type="ENUM_IMDRF_B_TYPE_ORDINAL" minOccurs="0" maxOccurs="unbounded">
+                                                           <xs:annotation>
+                                                               <xs:documentation>RULE-00245</xs:documentation>
+                                                           </xs:annotation>
+                                                        </xs:element>
                                                         <xs:element name="missingTermAnnexB" type="xs:string" minOccurs="0">
-                                                            <xs:annotation>
-                                                                <xs:documentation>BR-VGL-046</xs:documentation>
-                                                            </xs:annotation>
+                                                           <xs:annotation>
+                                                               <xs:documentation>RULE-00245</xs:documentation>
+                                                           </xs:annotation>
                                                         </xs:element>
                                                         <xs:element name="imdrfCodeAnnexC" type="ENUM_IMDRF_C_TYPE_ORDINAL" maxOccurs="unbounded"/>
                                                         <xs:element name="missingTermAnnexC" type="xs:string" minOccurs="0"/>
@@ -691,8 +726,7 @@
                                                     <xs:sequence>
                                                         <xs:element name="reportType" type="ENUM_MIR_REPORT_TYPES">
                                                             <xs:annotation>
-                                                                <xs:documentation>BR-VGL-018, BR-VGL-MIR-001, BR-VGL-MIR-005.2</xs:documentation>
-                                                                <xs:documentation>This field has specific rules that may restrict the possible values to a subset defined by the enum: ENUM_MIR_REPORT_TYPES_NEW</xs:documentation>
+                                                                <xs:documentation>BR-VGL-018, RULE-00242</xs:documentation>
                                                             </xs:annotation>
                                                         </xs:element>
                                                         <xs:element name="ncaReportRef" type="xs:string" minOccurs="0">
@@ -1115,12 +1149,12 @@
                                                                 <xs:sequence>
                                                                     <xs:element name="imdrfCodeAnnexB" type="ENUM_IMDRF_B_TYPE_ORDINAL" minOccurs="0" maxOccurs="unbounded">
                                                                         <xs:annotation>
-                                                                            <xs:documentation>BR-CIPS-165, BR-VGL-MIR-031</xs:documentation>
+                                                                            <xs:documentation>BR-CIPS-165, RULE-00245</xs:documentation>
                                                                         </xs:annotation>
                                                                     </xs:element>
                                                                     <xs:element name="missingTermAnnexB" type="xs:string" minOccurs="0">
                                                                         <xs:annotation>
-                                                                            <xs:documentation>BR-VGL-046</xs:documentation>
+                                                                            <xs:documentation>RULE-00245</xs:documentation>
                                                                         </xs:annotation>
                                                                     </xs:element>
                                                                     <xs:element name="imdrfCodeAnnexC" type="ENUM_IMDRF_C_TYPE_ORDINAL" minOccurs="0" maxOccurs="unbounded">
@@ -1486,6 +1520,16 @@
                                             <xs:element name="adminInfoSection" minOccurs="0">
                                                 <xs:complexType>
                                                     <xs:sequence>
+                                                        <xs:element name="versionStatus" type="dossier_states" minOccurs="0">
+                                                            <xs:annotation>
+                                                                <xs:documentation>* Output only field *</xs:documentation>
+                                                            </xs:annotation>
+                                                        </xs:element>
+                                                        <xs:element name="dossierStatus" type="dossier_states" minOccurs="0">
+                                                            <xs:annotation>
+                                                                <xs:documentation>* Output only field *</xs:documentation>
+                                                            </xs:annotation>
+                                                        </xs:element>
                                                         <xs:element name="competentAuthorityCountry" type="ENUM_COUNTRIES_MDR_LIST">
                                                             <xs:annotation>
                                                                 <xs:documentation>BR-VGL-PSR-005.03, BR-VGL-PSR-005.31, BR-VGL-PSR-005.47</xs:documentation>
@@ -2214,6 +2258,11 @@
                                         <xs:documentation>BR-VGL-PSUR-006, BR-VGL-PSUR-011, BR-VGL-PSUR-012</xs:documentation>
                                     </xs:annotation>
                                 </xs:element>
+                                <xs:element name="dossierStatus" type="ENUM_PSUR_STATUS" minOccurs="0">
+                                    <xs:annotation>
+                                        <xs:documentation>* Output only field *</xs:documentation>
+                                    </xs:annotation>
+                                </xs:element>
                                 <xs:element name="submitterInformationSection" minOccurs="0">
                                     <xs:complexType>
                                         <xs:sequence>
@@ -2341,6 +2390,100 @@
             </xs:extension>
         </xs:complexContent>
     </xs:complexType>
+    <xs:complexType name="psrpType">
+        <xs:complexContent>
+            <xs:extension base="vigbase:DataType">
+                <xs:sequence>
+                    <xs:element name="psrp">
+                        <xs:complexType>
+                            <xs:sequence>
+                                <xs:element name="administrativeInformation" minOccurs="0">
+                                    <xs:complexType>
+                                        <xs:sequence>
+                                            <xs:element name="submitterInfo" type="SubmitterDetailsType" minOccurs="0">
+                                                <xs:annotation>
+                                                    <xs:documentation>* Output only field *</xs:documentation>
+                                                </xs:annotation>
+                                            </xs:element>
+                                            <xs:element name="submitterInformationSection" minOccurs="0">
+                                                <xs:complexType>
+                                                    <xs:sequence>
+                                                        <xs:element name="mfrInformationSection" minOccurs="0">
+                                                            <xs:complexType>
+                                                                <xs:sequence>
+                                                                    <xs:element name="mfrContact" type="mfrContact_ContactMdrType" minOccurs="0">
+                                                                        <xs:annotation>
+                                                                            <xs:documentation>* Output only field *</xs:documentation>
+                                                                        </xs:annotation>
+                                                                    </xs:element>
+                                                                </xs:sequence>
+                                                            </xs:complexType>
+                                                        </xs:element>
+                                                        <xs:element name="arInformationSection" minOccurs="0">
+                                                            <xs:complexType>
+                                                                <xs:sequence>
+                                                                    <xs:element name="arSRN" type="xs:string" minOccurs="0">
+                                                                        <xs:annotation>
+                                                                            <xs:documentation>* Output only field *</xs:documentation>
+                                                                        </xs:annotation>
+                                                                    </xs:element>
+                                                                    <xs:element name="arContact" type="arContact_ContactMdrType" minOccurs="0">
+                                                                        <xs:annotation>
+                                                                            <xs:documentation>* Output only field *</xs:documentation>
+                                                                        </xs:annotation>
+                                                                    </xs:element>
+                                                                </xs:sequence>
+                                                            </xs:complexType>
+                                                        </xs:element>
+                                                        <xs:element name="psrSubmitterContactType" type="ENUM_MTR_SUBMITTER_CONTACT_DETAILS" minOccurs="0"/>
+                                                        <xs:element name="psrSubmitterContactTypeEUMF" type="ENUM_MTR_SUBMITTER_CONTACT_DETAILS_EU_MF" minOccurs="0"/>
+                                                        <xs:element name="otherPsrContact" type="otherPsrContact_ContactMdrType" minOccurs="0">
+                                                            <xs:annotation>
+                                                                <xs:documentation>* Output only field *</xs:documentation>
+                                                            </xs:annotation>
+                                                        </xs:element>
+                                                    </xs:sequence>
+                                                </xs:complexType>
+                                            </xs:element>
+                                        </xs:sequence>
+                                    </xs:complexType>
+                                </xs:element>
+                                <xs:element name="manufacturerPSRPAnalysis" minOccurs="0">
+                                    <xs:complexType>
+                                        <xs:sequence>
+                                            <xs:element name="manufacturerAnalysis" type="psrp_mfr_analysis" minOccurs="0">
+                                                <xs:annotation>
+                                                    <xs:documentation>BR-VGL-PSR-005.36</xs:documentation>
+                                                </xs:annotation>
+                                            </xs:element>
+                                        </xs:sequence>
+                                    </xs:complexType>
+                                </xs:element>
+                                <xs:element name="generalComments" minOccurs="0">
+                                    <xs:complexType>
+                                        <xs:sequence>
+                                            <xs:element name="generalCommentsDescription" type="xs:string" minOccurs="0"/>
+                                        </xs:sequence>
+                                    </xs:complexType>
+                                </xs:element>
+                                <xs:element name="relatedIncidentsSection" minOccurs="0">
+                                    <xs:complexType>
+                                        <xs:sequence>
+                                            <xs:element name="relatedIncidentsSubmitted" type="RelatedIncidentsType" minOccurs="0" maxOccurs="unbounded">
+                                                <xs:annotation>
+                                                    <xs:documentation>* Output only field *</xs:documentation>
+                                                </xs:annotation>
+                                            </xs:element>
+                                        </xs:sequence>
+                                    </xs:complexType>
+                                </xs:element>
+                            </xs:sequence>
+                        </xs:complexType>
+                    </xs:element>
+                </xs:sequence>
+            </xs:extension>
+        </xs:complexContent>
+    </xs:complexType>
     <xs:element name="fsca_2Element" type="fsca_2Type"/>
     <xs:element name="fsnElement" type="fsnType"/>
     <xs:element name="mir_2Element" type="mir_2Type"/>
@@ -2348,4 +2491,5 @@
     <xs:element name="psrElement" type="psrType"/>
     <xs:element name="mtrElement" type="mtrType"/>
     <xs:element name="psurElement" type="psurType"/>
+    <xs:element name="psrpElement" type="psrpType"/>
 </xs:schema>

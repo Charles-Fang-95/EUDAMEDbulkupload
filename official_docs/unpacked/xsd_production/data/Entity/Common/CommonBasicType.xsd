@@ -64,8 +64,9 @@
 		</xs:restriction>
 	</xs:simpleType>
 	<xs:simpleType name="integer-1ToMax">
-		<xs:restriction base="xs:short">
+		<xs:restriction base="xs:integer">
 			<xs:minInclusive value="-1"/>
+			<xs:maxInclusive value="999999"/>
 		</xs:restriction>
 	</xs:simpleType>
 	<xs:simpleType name="positiveInteger">

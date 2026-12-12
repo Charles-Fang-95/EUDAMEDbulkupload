@@ -648,12 +648,37 @@ class App:
     def _xsd_blocking_result(self, service_type: str, report: dict) -> dict | None:
         tool_version = report.get("tool_version") or ""
         local_version = report.get("local_xsd_version") or ""
-        if local_version and tool_version != local_version:
+        if not local_version:
+            return {
+                "service_type": service_type,
+                "errors": [
+                    t(
+                        "本地官方 XSD schema 缺失或无法解析，已阻止导出。请确认 official_docs/unpacked/xsd_production 完整。",
+                        "Local official XSD schema is missing or unreadable — export blocked. Check official_docs/unpacked/xsd_production.",
+                    )
+                ],
+                "warnings": [],
+                "selected_count": 0,
+                "action": "blocked",
+            }
+        if report.get("local_xsd_bundle_ok") is False:
+            detail = report.get("local_xsd_bundle_error") or t(
+                "本地官方 XSD 整包不完整或已被修改。",
+                "Local official XSD bundle is incomplete or modified.",
+            )
+            return {
+                "service_type": service_type,
+                "errors": [f"{detail} {t('已阻止导出。', 'Export blocked.')}"],
+                "warnings": [],
+                "selected_count": 0,
+                "action": "blocked",
+            }
+        if tool_version != local_version:
             return {
                 "service_type": service_type,
                 "errors": [
                     f"{t('本地 XSD 版本', 'Local XSD version')} {local_version} "
-                    f"{t('与工具声明版本', 'differs from tool version')} {tool_version} "
+                    f"{t('与工具声明版本', 'differs from declared tool version')} {tool_version} "
                     f"{t('不一致，已阻止导出。', '— export blocked.')}"
                 ],
                 "warnings": [],

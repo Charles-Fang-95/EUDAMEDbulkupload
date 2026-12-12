@@ -12,6 +12,11 @@
 			<xs:element name="document" type="doct:DocumentType" minOccurs="0" maxOccurs="unbounded"/>
 		</xs:sequence>
 	</xs:complexType>
+	<xs:complexType name="SimpleDocumentsType">
+		<xs:sequence>
+			<xs:element name="document" type="doct:SimpleDocumentType" minOccurs="1" maxOccurs="unbounded"/>
+		</xs:sequence>
+	</xs:complexType>
 	<xs:simpleType name="MimeTypeEnum">
 		<xs:restriction base="xs:string">
 			<xs:enumeration value="application/msword"/>
@@ -27,6 +32,31 @@
 Field stores the Language in which the document (attachment) is given.</xs:documentation>
 				</xs:annotation>
 			</xs:element>
+			<xs:element name="mimeType" type="doct:MimeTypeEnum" minOccurs="1" maxOccurs="1">
+				<xs:annotation>
+					<xs:documentation>Field stores the Format (Type) of the Document.</xs:documentation>
+				</xs:annotation>
+			</xs:element>
+			<xs:element name="name" type="xs:string" minOccurs="0" maxOccurs="1"/>
+			<xs:element name="size" type="xs:int" minOccurs="0" maxOccurs="1">
+				<xs:annotation>
+					<xs:documentation>Field stores the Document size in Bytes.</xs:documentation>
+				</xs:annotation>
+			</xs:element>
+			<xs:element name="URI" type="xs:string" minOccurs="1" maxOccurs="1">
+				<xs:annotation>
+					<xs:documentation>The field contains a path indicating the location of the document in the structure created after unpacking the attachment.</xs:documentation>
+				</xs:annotation>
+			</xs:element>
+			<xs:element name="uploadDate" type="xs:date" minOccurs="0" maxOccurs="1">
+				<xs:annotation>
+					<xs:documentation>This field indicates the date when the file was uploaded into EUDAMED.</xs:documentation>
+				</xs:annotation>
+			</xs:element>
+		</xs:sequence>
+	</xs:complexType>
+	<xs:complexType name="SimpleDocumentType">
+		<xs:sequence>
 			<xs:element name="mimeType" type="doct:MimeTypeEnum" minOccurs="1" maxOccurs="1">
 				<xs:annotation>
 					<xs:documentation>Field stores the Format (Type) of the Document.</xs:documentation>

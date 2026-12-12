@@ -1,9 +1,9 @@
-<?xml version="1.0" encoding="UTF-8" standalone="yes"?><?xml-stylesheet type="text/xsl" href="/tools/eudamed/dtx/xslt/index.xsl"?>
-<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/Vigilance" xmlns:vig="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/Vigilance"
-           targetNamespace="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/Vigilance" elementFormDefault="qualified">
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<?xml-stylesheet type="text/xsl" href="/tools/eudamed/dtx/xslt/index.xsl"?>
+<xs:schema  xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/Vigilance" xmlns:vig="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/Vigilance" targetNamespace="https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/Vigilance" elementFormDefault="qualified">
     <xs:simpleType name="SearchConditionEnum">
         <xs:annotation>
-            <xs:documentation>The possible values are:</xs:documentation>
+            <xs:documentation>The possible values are: </xs:documentation>
             <xs:documentation>EQ</xs:documentation>
             <xs:documentation>LTE</xs:documentation>
             <xs:documentation>GTE</xs:documentation>
