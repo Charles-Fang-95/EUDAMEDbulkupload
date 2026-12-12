@@ -42,7 +42,7 @@ BULK_UPLOAD_LIMIT_SOURCE = (
 # TOOL_VERSION 是语义化版本号，用于「检查更新」比对；TOOL_VERSION_LABEL 给人看，可带中文修饰。
 TOOL_VERSION = "1.0.8"
 TOOL_VERSION_LABEL = "1.0.8 · 公开测试版"
-TOOL_UPDATED = "2026-12-11"
+TOOL_UPDATED = "2026-12-12"
 
 # 检查更新：优先 GitHub Releases API，失败时尝试 Gitee Release API；留空时帮助页显示「未配置更新源」。
 RELEASES_API_URL = "https://api.github.com/repos/Charles-Fang-95/EUDAMEDbulkupload/releases/latest"

@@ -2,11 +2,11 @@
 
 本文件记录本地内测工具和 Excel template 的关键变更，便于对外发包、排查客户问题和回溯 EUDAMED 规则变化。
 
-## 1.0.8 - 2026-12-11
+## 1.0.8 - 2026-12-12
 
-- **适配 EUDAMED Production 2.36.2 / XSD 3.0.36.1（候选版本，待 Playground 实测后发布）**：
+- **适配 EUDAMED Production 2.36.2 / XSD 3.0.36.1（公开测试版）**：
   - 修复四段版本号识别（`3.0.36.1`）与本地 XML 属性解析；声明版本与本地 schema 独立比对，本地 schema 缺失、损坏或版本不一致时阻止导出，离线状态不再显示为与官方一致。
-  - 完整同步官方 Production XSD 3.0.36.1 整包（69 个 XSD + 1 个样例 XML，SHA-256 `caeb5050...`）并更新官方来源 manifest。
+  - 同步官方 Production XSD 3.0.36.1 的全部 69 个 XSD 并更新官方来源 manifest；原始官方 ZIP 的 SHA-256 为 `caeb5050...`，运行时 XSD 集合另行校验完整性。
   - 同步 `CountryEnum` 缩减后的 224 项国家代码，同时覆盖原始制造商 `Product Designer Country` 与 `Product Designer SRN` 国家前缀校验；`Market Info` 保持 32 项不变。旧模板/历史库含已移除国家码时保留原值并报出定位，不静默删改。
   - 补齐 `Max Number of Reuses` 999999 上限拦截（`RULE-00160` / `integer-1ToMax`）并修复数字 `0` 被误判为空的缺陷。
   - 落地 `RULE-00182` 与 `RULE-00187`（MDR Art. 52(4) WET）：修复 Class IIb 植入且非 WET 器械漏报证书提示的缺陷，区分必需提示与条件适用提示；限制非适用器械输出 `IIb_implantable_exceptions`。保留旧列键与历史 `FALSE` 不自动改写，请涉及 Class IIb 植入器械的用户按新版 WET 口径自行复核。
@@ -15,7 +15,8 @@
   - 导出结果、历史记录与 ZIP manifest 记录目标环境、XSD 版本、schema 包哈希与工具版本；旧历史记录保留原文件并标注未知环境。
   - 模板升级至 `v2.16`（中英文同步，兼容导入 `v2.15` 及更早受支持模板）；更新官方监控脚本（6 类官方文件 + `CountryEnum`/`NONEUCountryEnum` + 反斜杠 ZIP 安全解压）；在 GitHub Release 工作流新增独立 `validation` 门禁（强制安装 `lxml` 并执行全量 XSD 回归且禁止跳过）。
   - 固定官方 XSD 的 Git 字节保留策略，避免换行转换导致跨平台整包哈希检查误报。
-  - **已知边界**：本工具暂不支持通过 `UDI_DI.PATCH` 显式删除远端已有 `Additional Description`，省略节点在远端的实际效果仍待 Playground 验证；本地预检非运行时 XSD 引擎校验，发布前须通过官方 XSD 回归与 Playground 实测。
+  - **验证状态**：本地全量测试 157 项及干净暂存快照测试 51 项通过；隔离数据目录下的模板导入、`DEVICE.POST` / `UDI_DI.PATCH` 预检与生成通过，生成 XML 经官方 XSD 校验通过。发布流程另行执行全量测试、强制 XSD 回归及 Windows / Mac 构建检查。
+  - **已知边界**：本工具暂不支持通过 `UDI_DI.PATCH` 显式删除远端已有 `Additional Description`，省略节点在远端的实际效果仍待 Playground 验证；本地预检非运行时 XSD 引擎校验。Windows / Mac 成品人工验收及 Playground 上传验收尚未完成，用户正式提交前须先在 Playground 验证。
 
 ## 1.0.7 - 2026-11-23
 
