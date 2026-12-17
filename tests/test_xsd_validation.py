@@ -190,6 +190,17 @@ class XSDValidationBase(unittest.TestCase):
 class ServiceProfileMatrix(XSDValidationBase):
     """7 service × 5 个结构正确的 profile，全程 XSD 校验。"""
 
+    def test_production_cw019_in_post_and_patch(self):
+        _, uid = self._seed("MDR", version="1", warning_rows=[{"Warning Type": "CW019 - Type CF applied part"}])
+        for service in ("DEVICE.POST", "UDI_DI.POST", "UDI_DI.PATCH"):
+            with self.subTest(service=service):
+                doc = ET.fromstring(self._xmls(service, [uid])[0])
+                self.assertEqual(doc.get("version"), "3.0.36.2")
+                self.assertEqual(doc.xpath("//*[local-name()='warningValue']/text()"), ["CW019"])
+                _schema().assertValid(doc)
+                doc.set("version", "3.0.36.1")
+                self.assertFalse(_schema().validate(doc))
+
     def test_device_post(self):
         for p in WORKING_PROFILES:
             with self.subTest(profile=p):
@@ -628,7 +639,7 @@ class OriginalManufacturerTests(XSDValidationBase):
         for service in ("DEVICE.POST", "PRODUCT_DESIGNER.PUT"):
             self.assertTrue(self.exporter.validate(service, [uid])["errors"])
 
-    def test_template_import_preserves_original_manufacturer(self):
+    def test_template_import_preserves_original_manufacturer_and_cw019(self):
         from unittest.mock import patch
         import openpyxl
         from local_beta.importer import WorkbookImporter
@@ -651,6 +662,14 @@ class OriginalManufacturerTests(XSDValidationBase):
             market = wb["Market Info"]
             for col, spec in enumerate(RELATED_SHEETS["Market Info"]["columns"], 1):
                 market.cell(4, col).value = item["market_rows"][0].get(spec["field"])
+            warning = wb["Critical Warnings"]
+            enum_sheet = wb["Enumerations"]
+            warning_col = next(c.column for c in enum_sheet[1] if c.value == "critical_warning")
+            choice = next(c for c in enum_sheet.iter_cols(min_col=warning_col, max_col=warning_col))[1:]
+            selected = next(c.value for c in choice if str(c.value).startswith("CW019 - "))
+            self.assertEqual(selected, "CW019 - Type CF applied part")
+            warning.cell(4, 2).value = item["udi_code"]
+            warning.cell(4, 3).value = selected
             path = self.tmp / filename
             wb.save(path)
             imported = Repository(db_path=self.tmp / (filename + ".db"))
@@ -660,6 +679,7 @@ class OriginalManufacturerTests(XSDValidationBase):
             records = imported.list_udis(limit=999)
             self.assertEqual(len(records), 1, result)
             row = imported.get_udis_by_ids([records[0]["id"]])[0]
+            self.assertEqual(row["warning_rows"][0]["Warning Type"], "CW019")
             for field, value in values.items():
                 self.assertEqual(row["payload"].get(field), value, (filename, field))
             output = BetaXMLExporter(imported).export("PRODUCT_DESIGNER.PUT", [row["id"]])

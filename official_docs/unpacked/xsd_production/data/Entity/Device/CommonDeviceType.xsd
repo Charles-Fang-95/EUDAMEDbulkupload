@@ -889,6 +889,11 @@
                     <xs:documentation>Refer to instruction manual/booklet</xs:documentation>
                 </xs:annotation>
             </xs:enumeration>
+            <xs:enumeration value="CW019">
+                <xs:annotation>
+                    <xs:documentation>Type CF applied part</xs:documentation>
+                </xs:annotation>
+            </xs:enumeration>
             <xs:enumeration value="CW020">
                 <xs:annotation>
                     <xs:documentation>Do not sterilize</xs:documentation>

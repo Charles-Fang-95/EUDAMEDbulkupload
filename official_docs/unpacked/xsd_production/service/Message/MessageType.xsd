@@ -204,7 +204,7 @@
 			<xs:element name="payload" type="m:CoreEntityPayloadType" minOccurs="1" maxOccurs="1"/>
 			<xs:element name="sender" type="m:EndpointType" minOccurs="1" maxOccurs="1"/>
 		</xs:sequence>
-		<xs:attribute name="version" use="required" fixed="3.0.36.1" type="xs:string">
+		<xs:attribute name="version" use="required" fixed="3.0.36.2" type="xs:string">
 			<xs:annotation>
 				<xs:documentation>Version of the XSD model schema against the current entities are validated.</xs:documentation>
 			</xs:annotation>

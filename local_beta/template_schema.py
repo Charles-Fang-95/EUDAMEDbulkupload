@@ -12,7 +12,7 @@ COUNTRY_XSD = XSD_BASE / "Common" / "CountryEnum.xsd"
 LANGUAGE_XSD = XSD_BASE / "Common" / "LanguageSpecificNameType.xsd"
 ISSUING_ENTITY_XSD = XSD_BASE / "Device" / "RegulationDevice" / "UDIDIType.xsd"
 LINK_XSD = XSD_BASE / "Links" / "LinkType.xsd"
-TEMPLATE_VERSION = "v2.16"
+TEMPLATE_VERSION = "v2.17"
 
 
 _FORMAT_EN = {
@@ -85,7 +85,7 @@ _DESCRIPTION_EN_OVERRIDES = {
     "Device Status": "Device status. For Device on the EU market, Market Info rows are required and exactly one country must be marked as originally placed on market.",
     "Quantity of Device": "Base quantity in the unit of sale. Recommended/conditional for MDR/IVDR Regulation Device; not exported for MDD/AIMDD/IVDD Legacy.",
     "Single Use Device": "Required for Device. Leave blank for PR/SPP.",
-    "Max Number of Reuses": "Conditional: enter 0 for single-use; leave blank or use -1 for reusable devices with no declared maximum; enter a positive integer up to 999999 (RULE-00160 / XSD 3.0.36.1) when a maximum is declared.",
+    "Max Number of Reuses": "Conditional: enter 0 for single-use; leave blank or use -1 for reusable devices with no declared maximum; enter a positive integer up to 999999 (RULE-00160) when a maximum is declared.",
     "Device Labelled as Sterile": "Confirm whether the device label states it is sterile.",
     "Needs Sterilisation Before Use": "Confirm whether the device needs sterilisation before use. Blank values are exported as FALSE.",
     "Containing Latex": "Required for MDR/MDD/AIMDD Device. Leave blank for PR/SPP.",
@@ -454,7 +454,7 @@ MAIN_COLUMNS = [
     _col("UDI", "UDI - Device Status*", "udi", "Device Status", True, "device_status", "设备状态。Device 在 On the EU market 时必须在 Market Info 填市场国家，且每个 UDI-DI 只能有一个首次投放市场国家。国家/市场信息错误应优先通过 update/create new version 修正，不应默认删除 UDI-DI 重建。", "On the EU market", "下拉选择"),
     _col("UDI", "UDI - Quantity of Device", "udi", "Quantity of Device", False, None, "销售单元中的设备数量。MDR/IVDR Regulation Device 建议填写；MDD/AIMDD/IVDD Legacy 不输出到 XML。", "1", "正整数", requirement="conditional"),
     _col("UDI", "UDI - Single Use Device", "udi", "Single Use Device", False, "boolean", "Device 必填；PR/SPP 留空。是否为一次性使用器械。", "TRUE", "TRUE / FALSE", requirement="conditional"),
-    _col("UDI", "UDI - Max Number of Reuses", "udi", "Max Number of Reuses", False, None, "条件填写：一次性使用填 0；可重复使用但未声明最大次数请留空或填 -1（工具会按官方 XML 输出 -1）；有明确上限时填 1–999999 的正整数（RULE-00160 / XSD 3.0.36.1）。不要填空标签或普通横杠。", "0 / -1 / 100", "整数；-1 表示未定义/不适用", requirement="conditional"),
+    _col("UDI", "UDI - Max Number of Reuses", "udi", "Max Number of Reuses", False, None, "条件填写：一次性使用填 0；可重复使用但未声明最大次数请留空或填 -1（工具会按官方 XML 输出 -1）；有明确上限时填 1–999999 的正整数（RULE-00160）。不要填空标签或普通横杠。", "0 / -1 / 100", "整数；-1 表示未定义/不适用", requirement="conditional"),
     _col("UDI", "UDI - Device Labelled as Sterile*", "udi", "Device Labelled as Sterile", True, "boolean", "标签上是否标示为无菌。", "FALSE", "TRUE / FALSE"),
     _col("UDI", "UDI - Needs Sterilisation Before Use", "udi", "Needs Sterilisation Before Use", False, "boolean", "使用前是否需要灭菌。官方 XML 必须确认 TRUE/FALSE；留空导出会按 FALSE 处理。", "FALSE", "TRUE / FALSE", requirement="conditional"),
     _col("UDI", "UDI - Containing Latex", "udi", "Containing Latex", False, "boolean", "Device 必填；PR/SPP 留空。是否含天然橡胶乳胶。", "FALSE", "TRUE / FALSE", "mdr_mdd", requirement="conditional"),

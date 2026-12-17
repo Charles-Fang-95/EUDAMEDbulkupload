@@ -1,101 +1,111 @@
 {
-  "generated_at": "2026-12-11",
-  "expected_xsd_version": "3.0.36.1",
+  "generated_at": "2026-12-17",
+  "expected_xsd_version": "3.0.36.2",
   "platform_versions": {
-    "production": "2.36.2",
+    "production": "2.36.3",
     "playground": "3.36.2"
   },
   "sources": {
     "xsd_schemas": {
       "label": "XSD schemas.zip",
       "url": "https://webgate.ec.europa.eu/eudamed-help/en/files/XSD%20schemas.zip",
-      "sha256": "caeb50507b578078853ebb34430e1e075e43381f054e14c7ee6692166be4cf43",
-      "size": 131669,
-      "last_modified": "Wed, 09 Dec 2026 15:32:08 GMT"
+      "sha256": "1bb8e5d812accc9f8c924e772376a8682a8c5695f231caf77d6548e6b1674705",
+      "size": 138906,
+      "last_modified": "Wed, 16 Dec 2026 13:59:41 GMT"
     },
     "eo_samples": {
       "label": "EOs - XML samples.zip",
       "url": "https://webgate.ec.europa.eu/eudamed-help/en/files/EOs%20-%20XML%20samples.zip",
       "sha256": "e0ed9c94cce4fe60195791c01734be52409f6e9d3d52b568881f833a791c61eb",
       "size": 66392,
-      "last_modified": "Wed, 09 Dec 2026 15:32:08 GMT"
+      "last_modified": "Wed, 16 Dec 2026 13:59:40 GMT"
     },
     "data_dictionary": {
       "label": "UDI Devices - data dictionary.xlsx",
       "url": "https://webgate.ec.europa.eu/eudamed-help/en/files/UDI%20Devices%20-%20data%20dictionary.xlsx",
       "sha256": "a394d61fd7f7e079e3db183e1ddf4aabc08d3f975158b71bc2c3f7cff4179dbc",
       "size": 149491,
-      "last_modified": "Wed, 09 Dec 2026 15:32:08 GMT"
+      "last_modified": "Wed, 16 Dec 2026 13:59:41 GMT"
     },
     "business_rules": {
       "label": "UDI Devices - business rules.pdf",
       "url": "https://webgate.ec.europa.eu/eudamed-help/en/files/UDI%20Devices%20-%20business%20rules.pdf",
-      "sha256": "288c3318f02ef231c81b42b8538d43f4f0d2699a24dabdf1d4ead8b75c1187b3",
-      "size": 1148843,
-      "last_modified": "Wed, 09 Dec 2026 15:32:08 GMT"
+      "sha256": "00e271e0c2439bf3b8d8bc7ec674926b1986bb7150a6414ff33799423fa49cd7",
+      "size": 1229418,
+      "last_modified": "Wed, 16 Dec 2026 13:59:41 GMT"
     },
     "enumerations": {
       "label": "UDI Devices - enumerations.pdf",
       "url": "https://webgate.ec.europa.eu/eudamed-help/en/files/UDI%20Devices%20-%20enumerations.pdf",
-      "sha256": "38bb937625796096feea2ac20ac66c39c5f426cc2dd5c8fc4197c8a49dbe4c59",
-      "size": 546280,
-      "last_modified": "Wed, 09 Dec 2026 15:32:08 GMT"
+      "sha256": "f50ba38a3c69a044ba3e44fbddc9e0b728f79350b3a0b243dc39d9dfa2132bdb",
+      "size": 628314,
+      "last_modified": "Wed, 16 Dec 2026 13:59:41 GMT"
     },
     "services_definition": {
       "label": "DTX for EOs - services definition.pdf",
       "url": "https://webgate.ec.europa.eu/eudamed-help/en/files/DTX%20for%20EOs%20-%20services%20definition.pdf",
-      "sha256": "c3aaf00beb260504d367614a8dafe2c0e404790489ea8b8481a12528de81e9f9",
-      "size": 1090616,
-      "last_modified": "Wed, 09 Dec 2026 15:32:08 GMT"
+      "sha256": "74a3482b3892e56784a0d8a7029bb697b2a1cf0ec17470b6c6cab4e5287634aa",
+      "size": 1140595,
+      "last_modified": "Wed, 16 Dec 2026 13:59:40 GMT"
     }
   },
   "environments": {
     "production": {
       "technical_documentation_url": "https://webgate.ec.europa.eu/eudamed-help/en/documentation/technical-documentation.html",
-      "expected_xsd_version": "3.0.36.1",
+      "expected_xsd_version": "3.0.36.2",
       "sources": {
         "xsd_schemas": {
           "label": "XSD schemas.zip",
           "url": "https://webgate.ec.europa.eu/eudamed-help/en/files/XSD%20schemas.zip",
-          "sha256": "caeb50507b578078853ebb34430e1e075e43381f054e14c7ee6692166be4cf43",
-          "size": 131669,
-          "last_modified": "Wed, 09 Dec 2026 15:32:08 GMT"
+          "sha256": "1bb8e5d812accc9f8c924e772376a8682a8c5695f231caf77d6548e6b1674705",
+          "size": 138906,
+          "last_modified": "Wed, 16 Dec 2026 13:59:41 GMT"
         },
         "eo_samples": {
           "label": "EOs - XML samples.zip",
           "url": "https://webgate.ec.europa.eu/eudamed-help/en/files/EOs%20-%20XML%20samples.zip",
           "sha256": "e0ed9c94cce4fe60195791c01734be52409f6e9d3d52b568881f833a791c61eb",
           "size": 66392,
-          "last_modified": "Wed, 09 Dec 2026 15:32:08 GMT"
+          "last_modified": "Wed, 16 Dec 2026 13:59:40 GMT"
         },
         "data_dictionary": {
           "label": "UDI Devices - data dictionary.xlsx",
           "url": "https://webgate.ec.europa.eu/eudamed-help/en/files/UDI%20Devices%20-%20data%20dictionary.xlsx",
           "sha256": "a394d61fd7f7e079e3db183e1ddf4aabc08d3f975158b71bc2c3f7cff4179dbc",
           "size": 149491,
-          "last_modified": "Wed, 09 Dec 2026 15:32:08 GMT"
+          "last_modified": "Wed, 16 Dec 2026 13:59:41 GMT"
         },
         "business_rules": {
           "label": "UDI Devices - business rules.pdf",
           "url": "https://webgate.ec.europa.eu/eudamed-help/en/files/UDI%20Devices%20-%20business%20rules.pdf",
-          "sha256": "288c3318f02ef231c81b42b8538d43f4f0d2699a24dabdf1d4ead8b75c1187b3",
-          "size": 1148843,
-          "last_modified": "Wed, 09 Dec 2026 15:32:08 GMT"
+          "sha256": "00e271e0c2439bf3b8d8bc7ec674926b1986bb7150a6414ff33799423fa49cd7",
+          "size": 1229418,
+          "last_modified": "Wed, 16 Dec 2026 13:59:41 GMT"
         },
         "enumerations": {
           "label": "UDI Devices - enumerations.pdf",
           "url": "https://webgate.ec.europa.eu/eudamed-help/en/files/UDI%20Devices%20-%20enumerations.pdf",
-          "sha256": "38bb937625796096feea2ac20ac66c39c5f426cc2dd5c8fc4197c8a49dbe4c59",
-          "size": 546280,
-          "last_modified": "Wed, 09 Dec 2026 15:32:08 GMT"
+          "sha256": "f50ba38a3c69a044ba3e44fbddc9e0b728f79350b3a0b243dc39d9dfa2132bdb",
+          "size": 628314,
+          "last_modified": "Wed, 16 Dec 2026 13:59:41 GMT"
         },
         "services_definition": {
           "label": "DTX for EOs - services definition.pdf",
           "url": "https://webgate.ec.europa.eu/eudamed-help/en/files/DTX%20for%20EOs%20-%20services%20definition.pdf",
-          "sha256": "c3aaf00beb260504d367614a8dafe2c0e404790489ea8b8481a12528de81e9f9",
-          "size": 1090616,
-          "last_modified": "Wed, 09 Dec 2026 15:32:08 GMT"
+          "sha256": "74a3482b3892e56784a0d8a7029bb697b2a1cf0ec17470b6c6cab4e5287634aa",
+          "size": 1140595,
+          "last_modified": "Wed, 16 Dec 2026 13:59:40 GMT"
         }
+      },
+      "enum_baseline": {
+        "xsd_file_count": 69,
+        "language_count": 28,
+        "country_count": 32,
+        "country_enum_count": 224,
+        "noneu_country_enum_count": 192,
+        "issuing_entity_count": 5,
+        "storage_condition_count": 33,
+        "critical_warning_count": 424
       }
     },
     "playground": {
@@ -144,6 +154,16 @@
           "size": 1119215,
           "last_modified": "Thu, 12 Nov 2026 10:20:05 GMT"
         }
+      },
+      "enum_baseline": {
+        "xsd_file_count": 69,
+        "language_count": 28,
+        "country_count": 32,
+        "country_enum_count": 224,
+        "noneu_country_enum_count": 192,
+        "issuing_entity_count": 5,
+        "storage_condition_count": 33,
+        "critical_warning_count": 423
       }
     }
   },
@@ -155,6 +175,6 @@
     "noneu_country_enum_count": 192,
     "issuing_entity_count": 5,
     "storage_condition_count": 33,
-    "critical_warning_count": 423
+    "critical_warning_count": 424
   }
 }

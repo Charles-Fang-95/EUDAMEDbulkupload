@@ -44,15 +44,15 @@ class XsdVersionAndBlockingTests(unittest.TestCase):
 
     def test_extract_three_and_four_segment_versions_with_strict_boundaries(self):
         self.assertEqual(
-            xsd_version._extract_xsd_version("Platform 2.36.2 - XSD schemas (v 3.0.36.1)"),
-            "3.0.36.1",
+            xsd_version._extract_xsd_version("Platform 2.36.3 - XSD schemas (v 3.0.36.2)"),
+            "3.0.36.2",
         )
         self.assertEqual(
             xsd_version._extract_xsd_version("XSD schemas above version (v 3.0.30)"),
             "3.0.30",
         )
         self.assertEqual(
-            xsd_version._extract_xsd_version("XSD schemas (v 3.0.36.1.2)"),
+            xsd_version._extract_xsd_version("XSD schemas (v 3.0.36.2.2)"),
             "",
         )
         self.assertEqual(
@@ -60,9 +60,9 @@ class XsdVersionAndBlockingTests(unittest.TestCase):
             "",
         )
 
-    def test_local_xsd_version_matches_declared_3_0_36_1(self):
-        self.assertEqual(xsd_version.get_tool_xsd_version(), "3.0.36.1")
-        self.assertEqual(xsd_version.get_local_xsd_version(), "3.0.36.1")
+    def test_local_xsd_version_matches_declared_3_0_36_2(self):
+        self.assertEqual(xsd_version.get_tool_xsd_version(), "3.0.36.2")
+        self.assertEqual(xsd_version.get_local_xsd_version(), "3.0.36.2")
         self.assertTrue(len(xsd_version.get_local_xsd_bundle_sha256()) == 64)
 
     def test_bundle_hash_is_identical_with_windows_path_ordering(self):
@@ -83,21 +83,21 @@ class XsdVersionAndBlockingTests(unittest.TestCase):
         app = object.__new__(app_module.App)
         blocked_missing = app._xsd_blocking_result(
             "DEVICE.POST",
-            {"tool_version": "3.0.36.1", "local_xsd_version": ""},
+            {"tool_version": "3.0.36.2", "local_xsd_version": ""},
         )
         self.assertIsNotNone(blocked_missing)
         self.assertEqual(blocked_missing["action"], "blocked")
 
         blocked_mismatch = app._xsd_blocking_result(
             "DEVICE.POST",
-            {"tool_version": "3.0.36.1", "local_xsd_version": "3.0.30"},
+            {"tool_version": "3.0.36.2", "local_xsd_version": "3.0.30"},
         )
         self.assertIsNotNone(blocked_mismatch)
         self.assertEqual(blocked_mismatch["action"], "blocked")
 
         allowed = app._xsd_blocking_result(
             "DEVICE.POST",
-            {"tool_version": "3.0.36.1", "local_xsd_version": "3.0.36.1"},
+            {"tool_version": "3.0.36.2", "local_xsd_version": "3.0.36.2"},
         )
         self.assertIsNone(allowed)
 
@@ -123,7 +123,7 @@ class XsdVersionAndBlockingTests(unittest.TestCase):
             )
             with patch.object(xsd_version, "LOCAL_MESSAGE_XSD", msg_target):
                 report = xsd_version.build_xsd_version_report(check_online=False)
-                self.assertEqual(report["local_xsd_version"], "3.0.36.1")
+                self.assertEqual(report["local_xsd_version"], "3.0.36.2")
                 self.assertFalse(report["local_xsd_bundle_ok"])
                 self.assertEqual(report["local_xsd_file_count"], 1)
                 self.assertEqual(report["status"], "corrupt_local")
@@ -412,7 +412,7 @@ class Upgrade30361BusinessRulesTests(unittest.TestCase):
         res = self.exporter.export("DEVICE.POST", [uid])
         self.assertEqual(res["errors"], [])
         self.assertEqual(res["target_environment"], "production")
-        self.assertEqual(res["schema_version"], "3.0.36.1")
+        self.assertEqual(res["schema_version"], "3.0.36.2")
         self.assertEqual(res["tool_version"], constants.TOOL_VERSION)
         self.assertEqual(len(res["schema_bundle_sha256"]), 64)
 
@@ -427,13 +427,13 @@ class Upgrade30361BusinessRulesTests(unittest.TestCase):
             "validation_json": json.dumps({"errors": []}),
         }
         html_out = history_page(exports + [legacy_row])
-        self.assertIn("production / 3.0.36.1", html_out)
+        self.assertIn("production / 3.0.36.2", html_out)
         self.assertIn("未知", html_out)
 
         # Verify manifest.csv carries environment, schema version, bundle sha256, and tool version
         csv_text = self.exporter._manifest_csv(res["files"])
         self.assertIn("target_environment,schema_version,schema_bundle_sha256,tool_version", csv_text)
-        self.assertIn(f"production,3.0.36.1,{res['schema_bundle_sha256']},{constants.TOOL_VERSION}", csv_text)
+        self.assertIn(f"production,3.0.36.2,{res['schema_bundle_sha256']},{constants.TOOL_VERSION}", csv_text)
 
     def test_real_excel_import_numeric_text_reuses_and_v215_removed_country_code(self):
         # 1. Real v2.16 workbook with numeric 0, text "0", numeric 999999, numeric 1000000
@@ -559,6 +559,24 @@ class Upgrade30361BusinessRulesTests(unittest.TestCase):
 
 
 class OfficialUpdateMonitorTests(unittest.TestCase):
+    def test_environment_specific_warning_counts_and_drift(self):
+        from scripts import check_official_updates as monitor
+        manifest = monitor.load_manifest()
+        envs = manifest["environments"]
+        self.assertEqual(envs["production"]["expected_xsd_version"], constants.SCHEMA_VERSION)
+        self.assertEqual(envs["production"]["enum_baseline"]["critical_warning_count"], 424)
+        self.assertEqual(envs["playground"]["enum_baseline"]["critical_warning_count"], 423)
+        for env in envs.values():
+            env["sources"] = {"xsd_schemas": {"url": "https://example.invalid/xsd", "size": 1,
+                                              "sha256": monitor.hashlib.sha256(b"x").hexdigest()}}
+        with patch.object(monitor, "fetch_text", return_value=""), patch.object(monitor, "fetch_bytes", return_value=b"x"), \
+             patch.object(monitor, "inspect_xsd_zip", return_value={"xsd_version": "3.0.36.1", "critical_warning_count": 423}):
+            report = monitor.check_remote(manifest, "playground")
+            self.assertFalse(report["changed"])
+            self.assertIn("Playground", monitor.markdown_report(report))
+            envs["playground"]["enum_baseline"]["critical_warning_count"] = 424
+            self.assertTrue(monitor.check_remote(manifest, "playground")["changed"])
+
     def test_inspect_xsd_zip_handles_backslash_entries_and_country_enums(self):
         # Build a temporary Windows-style backslash ZIP directly from tracked unpacked XSDs
         # so this test passes in any clean CI checkout without relying on untracked .zip files.
@@ -573,8 +591,9 @@ class OfficialUpdateMonitorTests(unittest.TestCase):
                         zf.writestr(win_rel, path.read_bytes())
             info = inspect_xsd_zip(xsd_zip)
             self.assertEqual(info["errors"], [])
-            self.assertEqual(info["xsd_version"], "3.0.36.1")
+            self.assertEqual(info["xsd_version"], "3.0.36.2")
             self.assertEqual(info["xsd_file_count"], 69)
+            self.assertEqual(info["critical_warning_count"], 424)
             self.assertEqual(info["country_count"], 32)
             self.assertEqual(info["country_enum_count"], 224)
             self.assertEqual(info["noneu_country_enum_count"], 192)

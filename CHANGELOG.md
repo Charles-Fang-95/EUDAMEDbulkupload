@@ -2,6 +2,12 @@
 
 本文件记录本地内测工具和 Excel template 的关键变更，便于对外发包、排查客户问题和回溯 EUDAMED 规则变化。
 
+## 1.0.9 - 2026-12-17
+
+- 适配 [Production 2.36.3](https://webgate.ec.europa.eu/eudamed-help/en/documentation/technical-documentation.html)，更新 69 个官方 XSD 和完整性校验。七类导出服务的消息版本统一为 `3.0.36.2`。请用新版重新生成尚未上传的旧 XML，历史文件不会自动改写。
+- 中英文模板升至 v2.17。Critical Warnings 下拉框和词汇表新增 `CW019 - Type CF applied part`，导入和导出沿用官方编码。仍可导入 v2.16 和 v2.15，使用新选项请换用 v2.17。
+- 截至 2026-12-17，[Playground 3.36.2](https://webgate.ec.europa.eu/eudamed-play-help/en/documentation/technical-documentation.html) 的 XSD 仍为 `3.0.36.1`，未包含 CW019。工具面向 Production 导出。请先确认测试环境的版本并使用匹配的 XML 验收，勿手改版本号或删除警告。两环境的版本和枚举数量现已分别监测。
+
 ## 1.0.8 - 2026-12-12
 
 - **适配 EUDAMED Production 2.36.2 / XSD 3.0.36.1（公开测试版）**：

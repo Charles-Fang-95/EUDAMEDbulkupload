@@ -1518,7 +1518,7 @@ def upload_guidance(service_type: str) -> str:
     <article class="upload-guide">
       <h3>{t('Bulk upload 指引', 'Bulk upload guide')}</h3>
       <ol>
-        <li>{t('先在 EUDAMED Playground TEST 环境验收。', 'Validate in the EUDAMED Playground TEST environment first.')}</li>
+        <li>{t(f'本文件面向 Production，消息版本为 {SCHEMA_VERSION}。请先核对 Playground 支持的版本，使用匹配的 XML 完成测试。', f'This file targets Production schema {SCHEMA_VERSION}. Check the Playground version and test with matching XML first.')}</li>
         <li>{t('进入 EUDAMED：Data exchange / Bulk upload，选择与本工具完全一致的 service：', 'In EUDAMED: Data exchange / Bulk upload, choose the service exactly as shown here: ')}<strong>{esc(service['label'])}</strong></li>
         <li>{esc(service_text(service, 'after'))}</li>
         <li>{t(
@@ -2236,7 +2236,7 @@ def xsd_version_page(report: dict) -> str:
           <tr><th>{t('目标环境', 'Target environment')}</th><td>{esc(report.get('target_environment') or 'production')}</td></tr>
           <tr><th>{t('工具声明版本', 'Declared XSD version')}</th><td>{esc(report.get('tool_version'))}</td></tr>
           <tr><th>{t('本地官方 XSD 包版本', 'Local official XSD version')}</th><td>{esc(report.get('local_xsd_version') or t('未找到/无法解析', 'not found / unreadable'))}</td></tr>
-          <tr><th>{t('官方技术文档页版本', 'Official documentation version')}</th><td>{esc(report.get('official_xsd_version') or t('未识别', 'not detected'))}</td></tr>
+          <tr><th>{t('Production 官方技术文档页版本', 'Official Production documentation version')}</th><td>{esc(report.get('official_xsd_version') or t('未识别', 'not detected'))}</td></tr>
           <tr><th>{t('官方页面', 'Official page')}</th><td><a href="{esc(report.get('official_url'))}">{esc(report.get('official_url'))}</a></td></tr>
         </tbody>
       </table></div>
@@ -2263,11 +2263,12 @@ def xsd_panel(report: dict) -> str:
     return f"""
     <div class="xsd-strip">
       <span class="status {esc(status)}">{esc(label)}</span>
-      <span>{t('当前支持 EUDAMED XSD', 'Supported EUDAMED XSD')}: <strong>{esc(tool)}</strong></span>
+      <span>Production XSD: <strong>{esc(tool)}</strong></span>
       <span>{t('本地 XSD', 'Local XSD')}: <strong>{esc(local)}</strong></span>
       <a href="{esc(TECHNICAL_DOCUMENTATION_URL)}">{t('官方技术文档', 'Official documentation')}</a>
       <a href="/xsd-version">{t('联网检查', 'Check online')}</a>
     </div>
+    <p class="muted">{t('截至 2026-12-17，Playground 仍使用 3.0.36.1，不支持本版消息版本及 CW019。测试前请核对', 'On 2026-12-17 Playground still used 3.0.36.1, which excludes this message version and CW019. Before testing, check the')} <a href="https://webgate.ec.europa.eu/eudamed-play-help/en/documentation/technical-documentation.html" target="_blank" rel="noopener">{t('Playground 官方版本', 'Playground schema version')}</a>。</p>
     """
 
 

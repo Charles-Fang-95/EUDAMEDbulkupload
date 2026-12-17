@@ -656,7 +656,7 @@ class BetaXMLExporter:
             )
         elif int(normalized) > 999999:
             errors.append(
-                f"UDI-DI {item.get('udi_code')} 的 Max Number of Reuses 不能大于 999999（官方 XSD 3.0.36.1 / RULE-00160 上限）。"
+                f"UDI-DI {item.get('udi_code')} 的 Max Number of Reuses 不能大于 999999（官方 XSD {get_tool_xsd_version()} / RULE-00160 上限）。"
             )
 
     def _legislation_group(self, legislation) -> str:

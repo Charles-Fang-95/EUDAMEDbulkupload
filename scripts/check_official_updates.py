@@ -136,6 +136,7 @@ def baseline_report(manifest: dict) -> dict:
         "environments": {
             env: {
                 "expected_xsd_version": cfg.get("expected_xsd_version", ""),
+                "enums": cfg.get("enum_baseline", manifest.get("enum_baseline", {})),
                 "sources": {
                     key: {
                         "label": item.get("label", key),
@@ -240,7 +241,7 @@ def check_remote(manifest: dict, env_filter: str = "all") -> dict:
                 elif enums.get("xsd_version") != expected_ver:
                     env_report["changed"] = True
                     enums["xsd_version_changed"] = True
-                baseline_enums = manifest.get("enum_baseline") or {}
+                baseline_enums = env_cfg.get("enum_baseline") or manifest.get("enum_baseline") or {}
                 for enum_name, value in list(enums.items()):
                     if enum_name.endswith("_count") and enum_name in baseline_enums and baseline_enums.get(enum_name) != value:
                         env_report["changed"] = True
@@ -399,28 +400,22 @@ def markdown_report(report: dict) -> str:
         "",
         f"- Mode: `{report.get('mode', '')}`",
         f"- Changed: `{bool(report.get('changed'))}`",
-        f"- Expected XSD version: `{report.get('expected_xsd_version', '')}`",
-        "",
-        "## Sources (Production)",
-        "",
-        "| Key | Status | Size | SHA-256 | URL |",
-        "|---|---:|---:|---|---|",
     ]
-    for key, item in (report.get("sources") or {}).items():
-        lines.append(
-            "| {key} | {status} | {size} | `{sha}` | {url} |".format(
-                key=key,
-                status=item.get("status", ""),
-                size=item.get("size", item.get("baseline_size", "")),
-                sha=item.get("sha256", item.get("baseline_sha256", "")),
-                url=item.get("url", ""),
-            )
-        )
-    lines += ["", "## XSD / Enum Snapshot (Production)", "", "| Item | Value |", "|---|---:|"]
-    for key, value in (report.get("enums") or {}).items():
-        if key == "errors":
-            continue
-        lines.append(f"| {key} | `{value}` |")
+    for name, env in (report.get("environments") or {"production": report}).items():
+        lines += [
+            "", f"## {name.title()}", "",
+            f"- Expected XSD version: `{env.get('expected_xsd_version', '')}`",
+            "", "| Key | Status | Size | SHA-256 | URL |", "|---|---:|---:|---|---|",
+        ]
+        for key, item in env.get("sources", {}).items():
+            size = item.get("size", item.get("baseline_size", ""))
+            sha = item.get("sha256", item.get("baseline_sha256", ""))
+            lines.append(f"| {key} | {item.get('status', '')} | {size} | `{sha}` | {item.get('url', '')} |")
+        if env.get("enums"):
+            lines += ["", "### XSD / Enum Snapshot", "", "| Item | Value |", "|---|---:|"]
+            for key, value in env["enums"].items():
+                if key != "errors":
+                    lines.append(f"| {key} | `{value}` |")
     if report.get("errors"):
         lines += ["", "## Errors", ""]
         lines.extend(f"- {error}" for error in report["errors"])

@@ -17,7 +17,7 @@ EXPORT_DIR = DATA_DIR / "exports"
 DB_PATH = DATA_DIR / "eudamed_beta.db"
 STATIC_DIR = APP_DIR / "static"
 STYLE_PATH = STATIC_DIR / "style.css"
-TEMPLATE_VERSION = "v2.16"
+TEMPLATE_VERSION = "v2.17"
 TEMPLATE_FILENAME = f"EUDAMED_Template_{TEMPLATE_VERSION}.xlsx"
 TEMPLATE_PATH = RESOURCE_ROOT / TEMPLATE_FILENAME
 TEMPLATE_EN_FILENAME = f"EUDAMED_Template_{TEMPLATE_VERSION}_EN.xlsx"
@@ -29,20 +29,20 @@ LOCAL_MESSAGE_XSD = OFFICIAL_DOCS_DIR / "unpacked" / "xsd_production" / "service
 TECHNICAL_DOCUMENTATION_URL = "https://webgate.ec.europa.eu/eudamed-help/en/documentation/technical-documentation.html"
 
 TARGET_ENVIRONMENT = "production"
-SCHEMA_VERSION = "3.0.36.1"
+SCHEMA_VERSION = "3.0.36.2"
 EXPECTED_XSD_FILE_COUNT = 69
-EXPECTED_XSD_BUNDLE_SHA256 = "3c80d3e87bded53af558bfd0e6fa43fe7f6b39532b5b1f08867543d594a75133"
+EXPECTED_XSD_BUNDLE_SHA256 = "ae8fc3206dd3aab4f18876d2a58efd68e96d8b6733ea7e0c9ff455ee48ceecf3"
 BULK_UPLOAD_ENTITY_LIMIT = 300
 BULK_UPLOAD_LIMIT_SOURCE = (
-    "EUDAMED official XSD schemas.zip 3.0.36.1, "
+    "EUDAMED official XSD schemas.zip 3.0.36.2, "
     "service/Message/MessageType.xsd payload xs:choice maxOccurs=300"
 )
 
 # 工具自身版本与最近更新日期（页脚展示，由维护者更新）
 # TOOL_VERSION 是语义化版本号，用于「检查更新」比对；TOOL_VERSION_LABEL 给人看，可带中文修饰。
-TOOL_VERSION = "1.0.8"
-TOOL_VERSION_LABEL = "1.0.8 · 公开测试版"
-TOOL_UPDATED = "2026-12-12"
+TOOL_VERSION = "1.0.9"
+TOOL_VERSION_LABEL = "1.0.9 · 公开测试版"
+TOOL_UPDATED = "2026-12-17"
 
 # 检查更新：优先 GitHub Releases API，失败时尝试 Gitee Release API；留空时帮助页显示「未配置更新源」。
 RELEASES_API_URL = "https://api.github.com/repos/Charles-Fang-95/EUDAMEDbulkupload/releases/latest"
