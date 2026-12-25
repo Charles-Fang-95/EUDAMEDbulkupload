@@ -220,7 +220,7 @@ class LegacyIdentifierImportTests(unittest.TestCase):
         self.assertFalse(any(error.get("error_type") == "LEGACY_IDENTIFIER_INVALID" for error in second_result["validation"]["errors"]))
         self.assertEqual(second_repo.list_udis(limit=10)[0]["payload"]["Legacy Identifier Method"], "generated_from_input")
 
-    def test_invalid_identifier_row_is_not_written_but_valid_row_continues(self):
+    def test_invalid_identifier_pauses_batch_requiring_generated_identifiers(self):
         path = self._save(self._workbook([
             {"record_id": "BAD", "Legacy Has Assigned UDI-DI": "FALSE", "Legacy EUDAMED DI Input": "A@"},
             {"record_id": "GOOD", "Legacy Has Assigned UDI-DI": "FALSE", "Legacy EUDAMED DI Input": "CR0233"},
@@ -228,8 +228,8 @@ class LegacyIdentifierImportTests(unittest.TestCase):
 
         result = self.importer.import_workbook(path)
 
-        self.assertEqual(result["summary"]["udi_count"], 1)
-        self.assertEqual([item["udi_code"] for item in self.repo.list_udis(limit=10)], ["D-CR023368"])
+        self.assertEqual(result["summary"]["udi_count"], 0)
+        self.assertEqual([item["udi_code"] for item in self.repo.list_udis(limit=10)], [])
         self.assertTrue(any(error.get("error_type") == "LEGACY_IDENTIFIER_INVALID" for error in result["validation"]["errors"]))
         self.assertEqual(result["normalized_filename"], "")
 
@@ -306,7 +306,7 @@ class LegacyIdentifierImportTests(unittest.TestCase):
         result = self.importer.import_workbook(path)
 
         self.assertTrue(any(error.get("error_type") == "LOCAL_AND_FORMAL_REFERENCE_CONFLICT" for error in result["validation"]["errors"]))
-        self.assertEqual(self.repo.list_udis(limit=10)[0]["trade_name_rows"], [])
+        self.assertEqual(self.repo.list_udis(limit=10), [])
 
     def test_every_related_sheet_resolves_local_record_id(self):
         related = {
@@ -336,8 +336,30 @@ class LegacyIdentifierImportTests(unittest.TestCase):
             with self.subTest(key=key):
                 self.assertEqual(len(udi[key]), 1)
                 self.assertEqual(udi[key][0]["UDI-DI Code"], "D-CR023368")
-        self.assertEqual(basic["cmr_rows"][0]["Basic UDI-DI Code"], "B-CR023368")
+        self.assertEqual(basic["cmr_rows"], [])
+        self.assertEqual(udi["substance_rows"][0]["Basic UDI-DI Code"], "B-CR023368")
+        self.assertEqual(udi["substance_rows"][0]["UDI-DI Code"], "D-CR023368")
         self.assertEqual(basic["cert_rows"][0]["Basic UDI-DI Code"], "B-CR023368")
+
+    def test_derived_basic_alias_without_local_record_id(self):
+        code = "06942495390010"
+        main = {"Basic UDI-DI Code":"LOCAL-B", "Issuing Entity":"GS1", "Legacy Has Assigned UDI-DI":"TRUE",
+                "UDI-DI Code":code, "UDI-DI Issuing Entity":"GS1", "Human Blood or Plasma Derivative":"TRUE",
+                "Medicinal Product Device":"FALSE", "Containing Latex":"FALSE"}
+        details = {"CMR Substances":[{"Basic UDI-DI Code":"B-"+code, "UDI-DI Code":code,
+                                      "UDI-DI Issuing Entity":"GS1","Substance Type":"Human Blood or Plasma Substance",
+                                      "Substance Name":"Albumin", "Language":"en"}],
+                   "Device Certificates":[{"Basic UDI-DI Code":"B-"+code, "Certificate Type":"MDD_III",
+                                           "Notified Body ID":"1234"}]}
+        result = self.importer.import_workbook(self._save(self._workbook([main], details)))
+        self.assertFalse(result["validation"]["errors"])
+        saved = self.repo.get_udi_by_code(code)
+        self.assertEqual(saved["substance_rows"][0]["Basic UDI-DI Code"], "LOCAL-B")
+        self.assertEqual(self.repo.get_basic_by_code("LOCAL-B")["cert_rows"][0]["Basic UDI-DI Code"], "LOCAL-B")
+        details["CMR Substances"][0]["UDI-DI Issuing Entity"] = "HIBCC"
+        result = self.importer.import_workbook(self._save(self._workbook([main], details)))
+        self.assertEqual(result["skipped"], ["LOCAL-B"])
+        self.assertEqual(self.repo.get_udi_by_code(code), saved)
 
     def test_assigned_udi_normalized_copy_preserves_local_basic_and_certificate_link(self):
         path = self._save(self._workbook(

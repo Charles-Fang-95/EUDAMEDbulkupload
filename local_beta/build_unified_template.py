@@ -290,7 +290,7 @@ def _how_to_use_lines_zh():
         ("12. Special Device Type / CMR Substance", HELP_HEAD),
         ("Basic - Special Device Type 是官方枚举下拉，不是产品名称/型号；普通器械留空。四个主表分别使用与其法规匹配的枚举范围。", None),
         ("Basic - Is Suture/Staple/Filling/Brace 仅 Class IIb + Implantable 时适用，必须使用 TRUE/FALSE。", None),
-        ("CMR Substances 的 Substance Type 必须从下拉中选择本工具当前支持的 5 类，不能自由输入。", None),
+        ("CMR Substances 按 UDI-DI 或唯一 Local Record ID 关联。带 CAS/EC 的物质只填一个名称且不填语言，其余选具体语言。Legacy 禁填直接标记、使用单元、包装、CMR 及内分泌类。", None),
         ("CMR/Endocrine 类型可输出 CAS/EC；Medicinal Product / Human Blood or Plasma 类型只输出名称和官方 type，不输出 CAS/EC。", None),
         ("13. 上传 service", HELP_HEAD),
         ("新建 Basic + 多个 UDI-DI 使用 DEVICE.POST；已有 Basic 追加 UDI-DI 使用 UDI_DI.POST。新上传时可随 UDI-DI 一起输出 container package。", None),
@@ -309,17 +309,17 @@ def _how_to_use_lines_zh():
         ("触发 MDR Art. 29(3) / IVDR Art. 26(2) 或 legacy 指令证书场景时，请在 Device Certificates sheet 逐行填写 product certificate 信息。", None),
         ("证书信息会输出到 Basic UDI-DI 的 deviceCertificateLinks；PR/SPP 证书结构暂未实现。", None),
         ("16. Clinical Sizes / Annex XVI", HELP_HEAD),
-        ("Clinical Sizes 仅适用于 MDR UDI-DI；请在 Clinical Sizes sheet 按 Type、Precision、数值/文本和单位逐行填写。IVDR/MDD/AIMDD/IVDD 填写后导出会忽略并提示。", None),
+        ("本工具仅支持 MDR UDI-DI 输出 Clinical Sizes；请在 Clinical Sizes sheet 按 Type、Precision、数值/文本和单位逐行填写。IVDR/MDD/AIMDD/IVDD 填写后导出会忽略并提示。", None),
         ("Annex XVI Purposes 仅适用于 MDR Annex XVI 非医疗目的产品；一个 UDI-DI 可在 Annex XVI Purposes sheet 填多行 Non-Medical Device Type。", None),
         ("17. 当前不输出字段", HELP_HEAD),
-        ("Original manufacturer：Product Designer SRN 与组织名称/地址二选一；支持注册上传和 PRODUCT_DESIGNER.PUT。地址填写时国家和邮编必填，旧 Product Designer ID 请留空。暂不提供联系人或删除操作。", None),
+        ("首次登记选 SRN 或手工组织。组织须填名称、国家、城市、邮编及公开邮箱。仅最初手工登记组织能通过 PRODUCT_DESIGNER.PUT 更新。", None),
         ("URL for additional information 会输出到官方 DTX XML 的 udidi:website；可填写产品信息页或 eIFU 网页入口。Public Email、Basic - Presence of Medicinal Substance 等字段仍在官方字段映射审计中。", None),
         ("18. 更新 service", HELP_HEAD),
         ("Basic_UDI.PATCH 需要在主表 B 列 Basic - Current Version 填写 EUDAMED 网页中的当前 Basic 版本号。", None),
         ("UDI_DI.PATCH 需要在主表 UDI 区域的 UDI - Current Version 列填写 EUDAMED 网页中的当前 UDI-DI 版本号。", None),
-        ("独立 Update container package service 和 Update market information service 已在网页端开放；请在导出页选择对应 service。", None),
+        ("Update container package service 和 Update market information service 分别填写对应集合当前版本，首次新增明确填 0。PATCH 前在详情核实登记值。", None),
         ("19. Basic Model", HELP_HEAD),
-        ("如果 EUDAMED 中 Model 不适用于 BUDI，请只填 Basic - Device Name*，并留空 Basic - Device Model。", None),
+        ("Device Name 与 Device Model 至少填一项。MDR、MDD、AIMDD Device 分别确认 155（Human Blood or Plasma Derivative）与 158（Medicinal Product Device）。空白待确认，注册后不可变更。", None),
         ("20. WPS / Excel 兼容说明", HELP_HEAD),
         ("模板为无宏 .xlsx，理论上可在 WPS 中填写；实际兼容性以后续用户测试为准。导入时系统会提示疑似自动格式化风险。", None),
         ("21. 字体和锁定", HELP_HEAD),
@@ -379,7 +379,7 @@ def _how_to_use_lines_en():
         ("12. Special Device Type / CMR Substance", head_font),
         ("Basic - Special Device Type is an official enumeration, not a product name or model. Leave it blank for an ordinary device. Each main sheet uses its regulation-specific enumeration range.", None),
         ("Basic - Is Suture/Staple/Filling/Brace applies only to Class IIb implantable devices and must use TRUE or FALSE.", None),
-        ("CMR Substances - Substance Type must be selected from the five types currently supported by this tool and cannot be entered as free text.", None),
+        ("Link substances by UDI-DI or unique Local Record ID. With CAS/EC enter one name without language. Otherwise use a specific language. No direct marking, unit of use, packaging, CMR or endocrine entries for Legacy.", None),
         ("CMR/Endocrine types may export CAS/EC. Medicinal Product and Human Blood or Plasma types export only the substance name and official type, not CAS/EC.", None),
         ("13. Upload services", head_font),
         ("Use DEVICE.POST to create a new Basic UDI-DI with its UDI-DI(s). Use UDI_DI.POST to add new UDI-DI(s) to an existing Basic UDI-DI.", None),
@@ -398,17 +398,17 @@ def _how_to_use_lines_en():
         ("If the device triggers MDR Art. 29(3), IVDR Art. 26(2) or a legacy directive certificate scenario, fill Device Certificates rows for the relevant Basic UDI-DI.", None),
         ("Certificate information is exported to the Basic UDI-DI deviceCertificateLinks. PR/SPP certificate structures are not yet implemented.", None),
         ("16. Clinical Sizes / Annex XVI", head_font),
-        ("Clinical Sizes apply only to MDR UDI-DIs. Fill Type, Precision, value/text and unit as separate Clinical Sizes rows. Values entered for IVDR/MDD/AIMDD/IVDD are ignored on export with a warning.", None),
+        ("This tool exports Clinical Sizes for MDR UDI-DIs only. Fill Type, Precision, value/text and unit as separate Clinical Sizes rows. Values entered for IVDR/MDD/AIMDD/IVDD are ignored on export with a warning.", None),
         ("Annex XVI Purposes apply only to MDR Annex XVI products without an intended medical purpose. One UDI-DI may have multiple Non-Medical Device Type rows in Annex XVI Purposes.", None),
         ("17. Fields currently not exported", head_font),
-        ("Original manufacturer: choose Product Designer SRN or organisation name/address. Supports registration and PRODUCT_DESIGNER.PUT. Country and postal code are required with an address. Leave the deprecated Product Designer ID blank. Contacts and deletion are not supported.", None),
+        ("Register the original manufacturer by SRN or enter name, city, country, postal code and public email. Only initially manual organisations allow PRODUCT_DESIGNER.PUT.", None),
         ("URL for additional information is exported to the official DTX XML element udidi:website and may point to a product information page or eIFU webpage. Public Email and Basic - Presence of Medicinal Substance remain under official field-mapping review.", None),
         ("18. Update services", head_font),
         ("For Basic_UDI.PATCH, fill Basic - Current Version in main-sheet column B with the current Basic version shown in EUDAMED.", None),
         ("For UDI_DI.PATCH, fill UDI - Current Version in the main-sheet UDI section with the current UDI-DI version shown in EUDAMED.", None),
-        ("The standalone Update container package service and Update market information service are available in the web tool. Select the required service on the export page.", None),
+        ("Enter the current collection version for Update container package service or Update market information service. Enter 0 for first creation. Verify registered values before PATCH.", None),
         ("19. Basic Model", head_font),
-        ("If Model is not applicable to the BUDI in EUDAMED, fill only Basic - Device Name and leave Basic - Device Model blank.", None),
+        ("Enter Device Name or Device Model. For MDR, MDD and AIMDD devices confirm 155 (Human Blood or Plasma Derivative) and 158 (Medicinal Product Device) separately. Blank is unconfirmed. These flags cannot be changed after registration.", None),
         ("20. WPS / Excel compatibility", head_font),
         ("The template is a macro-free .xlsx and can in principle be completed in WPS. Actual compatibility remains subject to user testing. The importer warns about suspected automatic-formatting risks.", None),
         ("21. Fonts and locked rows", head_font),
@@ -484,9 +484,9 @@ def _build_critical_warning_glossary(ws, locale: str = "zh"):
                 if is_other and locale == "en"
                 else "选择具体语言，不能为 ANY"
                 if is_other
-                else "Comment is exported with ANY if provided"
+                else "Comment is exported without a language"
                 if locale == "en"
-                else "如填写 Comment，导出时使用 ANY"
+                else "如填写 Comment，省略语言节点"
             ),
             (
                 "Use OTHER only when no official warning fits, and explain it in Comment."

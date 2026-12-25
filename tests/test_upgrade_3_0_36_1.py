@@ -177,6 +177,7 @@ class Upgrade30361BusinessRulesTests(unittest.TestCase):
             "Presence of Human Tissues": "FALSE",
             "Presence of Animal Tissues": "FALSE",
             "Medicinal Product Device": "FALSE",
+            "Human Blood or Plasma Derivative": "FALSE",
         }
         if basic_over:
             basic_payload.update(basic_over)
@@ -351,6 +352,9 @@ class Upgrade30361BusinessRulesTests(unittest.TestCase):
 
     def test_patch_version_contract_increments_without_mutating_db(self):
         bid, uid = self._seed(version="1")
+        from local_beta.submission import confirm_snapshot
+        confirm_snapshot(self.repo, "basic", self.repo.get_basic(bid), "synthetic registration")
+        confirm_snapshot(self.repo, "udi", self.repo.get_udi(uid), "synthetic registration")
         # Export twice: both must output version 2, and DB must still store "1"
         for _ in range(2):
             res_u = self.exporter.export("UDI_DI.PATCH", [uid])
@@ -374,6 +378,7 @@ class Upgrade30361BusinessRulesTests(unittest.TestCase):
             udi_over={"UDI-DI Code": "06942495390302"},
             version="2",
         )
+        confirm_snapshot(self.repo, "udi", self.repo.get_udi(uid2), "synthetic registration")
         res_u2 = self.exporter.export("UDI_DI.PATCH", [uid2])
         self.assertEqual(res_u2["errors"], [])
         root_u2 = ET.parse(res_u2["file_path"]).getroot()
@@ -503,6 +508,9 @@ class Upgrade30361BusinessRulesTests(unittest.TestCase):
         self.assertFalse(summary["validation"]["errors"], summary["validation"]["errors"])
 
         by_code = {u["udi_code"]: u for u in self.repo.list_udis(limit=100)}
+        from local_beta.submission import confirm_absence, pending_declarations
+        self.assertIn("155", str(self.exporter.validate("DEVICE.POST", [by_code["06942495391001"]["id"]])["errors"]))
+        confirm_absence(self.repo, [d for _, _, high, d in pending_declarations(self.repo) if not high], "synthetic review")
         # Numeric 0, text "0", numeric 999999 -> valid
         for ok_code in ("06942495391001", "06942495391002", "06942495391003"):
             res = self.exporter.validate("DEVICE.POST", [by_code[ok_code]["id"]])

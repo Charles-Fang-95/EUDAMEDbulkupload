@@ -403,7 +403,7 @@ class TemplateMigrationTests(unittest.TestCase):
                     sheet = migrated[sheet_name]
                     header_map = {cell.value: cell.column for cell in sheet[1]}
                     actual = [
-                        sheet.cell(row, header_map["Basic - Device Name*"]).value
+                        sheet.cell(row, header_map["Basic - Device Name"]).value
                         for row in range(4, 4 + len(names))
                     ]
                     self.assertEqual(actual, names)
@@ -813,6 +813,25 @@ class DataDictionaryAuditTests(unittest.TestCase):
                 self.assertEqual(mapping["xml_path"], "udidi:website")
                 self.assertIn("Additional Information URL", mapping["template"])
 
+        self.assertEqual((len(audited), len(by_key)), (313, 292))
+        self.assertNotIn("unverified", {r["status"] for r in audited})
+        for row in audited:
+            if row["field_id"] == "FLD-UDID-360":
+                self.assertEqual((row["status"], row["template"], row["xml_path"]), ("platform_managed", "", ""))
+        self.assertEqual(by_key["DD BASIC UDI", "FLD-UDID-60"]["xml_path"], "links:certificateType")
+        self.assertEqual(by_key["DD UDI-DI", "FLD-UDID-126"]["status"], "not_in_template")
+        self.assertEqual(by_key["DD UDI-DI", "FLD-UDID-250"]["xml_path"], "marketinfo:startDate")
+        self.assertEqual(by_key["DD UDI-DI", "FLD-UDID-146"]["status"], "restricted")
+        for sheet in ("DD UDI-DI", "DD Legacy Devices"):
+            self.assertEqual(by_key[sheet, "FLD-UDID-223"]["xml_path"], "pda:productDesignerActor/e:version")
+        legacy = by_key["DD Legacy Devices", "FLD-UDID-146"]
+        self.assertEqual((legacy["status"], legacy["storage_saves"], legacy["xml_path"]),
+                         ("collected_not_exported", "Yes", ""))
+        self.assertIn("package/", by_key["DD Container Pack", "FLD-UDID-130"]["xml_path"])
+        unknown = dict(rows[0], field_id="FLD-UDID-999", label="Certificate Type")
+        fallback = module.audit_row(unknown, template_index, storage_fields, exporter_text)
+        self.assertEqual((fallback["status"], fallback["template"]), ("unverified", ""))
+
         self.assertIn("baseQuantity", by_key[("DD UDI-DI", "FLD-UDID-151")]["notes"])
         self.assertIn("MDR/MDD/AIMDD", by_key[("DD UDI-DI", "FLD-UDID-156")]["notes"])
         self.assertIn("MDD/AIMDD legacy", by_key[("DD Legacy Devices", "FLD-UDID-156")]["notes"])
@@ -822,6 +841,7 @@ class DataDictionaryAuditTests(unittest.TestCase):
             output = Path(temp_dir) / "audit.md"
             module.write_markdown(audited, output)
             report = output.read_text(encoding="utf-8")
+        self.assertIn("Legacy exclusions outside the row counts", report)
         self.assertIn("`FLD-UDID-174`", report)
         self.assertNotIn("eIFU URL` and `Public Email` are collected", report)
 

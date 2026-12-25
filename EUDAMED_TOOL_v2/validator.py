@@ -20,6 +20,49 @@ DEVICE_PROFILES = {"MDR": "MDR", "IVDR": "IVDR", "MDD": "MDEU", "AIMDD": "MDEU",
 PACK_TYPES = {"System", "Procedure Pack"}
 
 
+HUMAN = "Human Blood or Plasma Derivative"
+MEDICINE = "Medicinal Product Device"
+HISTORIC_MEDICINE = "Presence of Medicinal Substance"
+RISK_CLASSES = {
+    "MDR": {"Class I", "Class IIa", "Class IIb", "Class III"},
+    "MDD": {"Class I", "Class IIa", "Class IIb", "Class III"},
+    "AIMDD": {"AIMDD"},
+    "IVDR": {"Class A", "Class B", "Class C", "Class D"},
+    "IVDD": {"IVD Annex II List A", "IVD Annex II List B", "IVD Self Testing", "IVD General"},
+}
+
+
+def boolean(value):
+    """None means unanswered. Never use truthiness to interpret spreadsheet cells."""
+    token = "" if value is None else str(value).strip().upper()
+    if not token:
+        return None
+    if token in {"TRUE", "YES", "Y", "1"}:
+        return True
+    if token in {"FALSE", "NO", "N", "0"}:
+        return False
+    raise ValueError(f"无效布尔值 / Invalid boolean: {value}")
+
+
+def basic_issues(data):
+    law, risk = data.get("Applicable Legislation"), data.get("Risk Class")
+    if law in RISK_CLASSES and risk and risk not in RISK_CLASSES[law]:
+        yield "Risk Class", f"{law} 不适用 / invalid Risk Class: {risk}"
+    if not (data.get("Device Name/Model") or data.get("Device Model")):
+        yield "Device Model", "BR-UDID-066 请填写 Device Name 或 Device Model / name or model required"
+    try:
+        if law in {"MDR", "MDD", "AIMDD"} and boolean(data.get("Implantable")):
+            if risk == "Class I":
+                yield "Implantable", "RULE-00183 Class I 不得植入 / cannot be implantable"
+            if boolean(data.get("Reusable Surgical Instrument")):
+                yield "Reusable Surgical Instrument", "RULE-00184 Implantable + Reusable Surgical Instrument"
+        if data.get("Special Device Type") and (data.get("Device Type") in PACK_TYPES or
+                boolean(data.get("Is it a Kit") if data.get("Is it a Kit") not in ("", None) else data.get("Kit (IVDR)"))):
+            yield "Special Device Type", "RULE-00186 Kit / System / Procedure Pack 禁填 / cannot specify Special Device Type"
+    except ValueError as exc:
+        yield "Boolean", str(exc)
+
+
 def registration_profile(basic: dict) -> str:
     """Resolve only supported Basic combinations. Never infer PR from the attribute."""
     entity = str(basic.get(ENTITY_FIELD) or "").strip()
@@ -57,7 +100,7 @@ def additional_description_errors(udi: dict, basic: dict) -> list:
     kit = basic.get("Is it a Kit")
     if kit is None or str(kit).strip() == "":
         kit = basic.get("Kit (IVDR)")  # Historical field alias; explicit FALSE wins.
-    is_kit = str(kit).strip().upper() in {"TRUE", "YES", "1"}
+    is_kit = str(kit).strip().upper() in {"TRUE", "YES", "Y", "1"}
     errors = []
     if not description and (is_kit or device_type in {"System", "Procedure Pack"}):
         reason = (f"Basic UDI-DI {basic_code} 的 Is it a Kit = TRUE" if is_kit
@@ -231,7 +274,7 @@ class DataValidator:
             'Companion Diagnostic (IVDR)', 'Near Patient Testing (IVDR)',
             'Self-Testing (IVDR)', 'Professional Testing (IVDR)',
             'Instrument (IVDR)', 'Kit (IVDR)', 'Microbial Origin (IVDR)',
-            'Is it a Kit', 'Reagent', 'Presence of Medicinal Substance',
+            'Is it a Kit', 'Reagent', HUMAN, HISTORIC_MEDICINE,
             'Single Use Device', 'Device Labelled as Sterile',
             'Needs Sterilisation Before Use', 'Containing Latex',
             'Reprocessed Single Use Device', 'New Device (IVDR)',
@@ -249,7 +292,9 @@ class DataValidator:
                 if isinstance(value, bool):
                     continue  # 布尔类型直接通过
                 # 处理字符串类型
-                if str(value).upper() not in ['TRUE', 'FALSE']:
+                try:
+                    boolean(value)
+                except ValueError:
                     self.errors.append(ValidationError(
                         sheet, row.get('_row_number', '?'), field, value,
                         'FORMAT_ERROR',
@@ -332,10 +377,13 @@ class DataValidator:
         basic_udi_required = [
             'Basic UDI-DI Code', 'Issuing Entity', 'Manufacturer SRN',
             'Risk Class', 'Applicable Legislation', 'Device Type',
-            'Device Name/Model', 'EMDN Code'
+            'EMDN Code'
         ]
         
         for row in self.data.get('Basic UDI-DI', []):
+            for field, reason in basic_issues(row):
+                self.errors.append(ValidationError("Basic UDI-DI", row.get("_row_number", "?"), field,
+                                                  row.get(field, ""), "BASIC_RULE", reason, "请核对器械属性。"))
             for field in basic_udi_required:
                 value = row.get(field, '')
                 # BUG FIX 2: 使用is not None判断

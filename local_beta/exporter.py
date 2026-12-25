@@ -1,3 +1,5 @@
+from tempfile import TemporaryDirectory
+from . import submission as rules
 from EUDAMED_TOOL_v2.validator import additional_description_errors, registration_profile
 
 import csv
@@ -124,19 +126,10 @@ EU_COUNTRY_CODES = {
     "DE", "EL", "HU", "IE", "IT", "LV", "LT", "LU", "MT", "NL",
     "PL", "PT", "RO", "SK", "SI", "ES", "SE", "IS", "LI", "NO",
 }
-COUNTRY_CODE_MAP = {
-    "GR": "EL",
-    "GREECE": "EL",
-    "希腊": "EL",
-}
 
 # 官方 XSD occurrence=1 的器械特征布尔字段：留空时工具仍按 false 输出，但预检要提示用户确认，
 # 避免「漏填 Implantable 等于声明非植入」这类无声错报。按法规分组，只对该法规会输出的字段提示。
 MANDATORY_BASIC_BOOLEANS = {
-    "pd": "https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/PD/v1",
-    "pda": "https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/PD/ProductDesigner/v1",
-    "party": "https://ec.europa.eu/tools/eudamed/dtx/datamodel/Party/v1",
-    "address": "https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/Party/Address/v1",
     "common_device": [
         "Presence of Human Tissues",
         "Presence of Animal Tissues",
@@ -160,10 +153,6 @@ MANDATORY_BASIC_BOOLEANS = {
     ],
 }
 MANDATORY_UDI_BOOLEANS = {
-    "pd": "https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/PD/v1",
-    "pda": "https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/PD/ProductDesigner/v1",
-    "party": "https://ec.europa.eu/tools/eudamed/dtx/datamodel/Party/v1",
-    "address": "https://ec.europa.eu/tools/eudamed/dtx/datamodel/Entity/Party/Address/v1",
     "all": [
         "Single Use Device",
         "Device Labelled as Sterile",
@@ -194,6 +183,17 @@ class BetaXMLExporter:
 
     def export(self, service_type: str, record_ids: list[int], *, include_udi_post: bool = False) -> dict:
         service_type = canonical_service_type(service_type)
+        published = []
+        try:
+            with TemporaryDirectory(dir=EXPORT_DIR.parent, prefix="staging-") as stage:
+                with self.repository.transaction():
+                    return self._export(service_type, record_ids, include_udi_post, Path(stage), published)
+        except Exception:
+            for path in published:
+                path.unlink(missing_ok=True)
+            raise
+
+    def _export(self, service_type, record_ids, include_udi_post, stage, published):
         validation = self.validate(service_type, record_ids, include_udi_post=include_udi_post)
         if validation["errors"]:
             return validation
@@ -209,13 +209,18 @@ class BetaXMLExporter:
 
         for batch in validation["batches"]:
             root = self._build_batch_root(batch)
-            file_path = self._write_batch_xml(batch, root, timestamp)
+            self._check_message(batch, root)
+            file_path = self._write_batch_xml(batch, root, timestamp, stage)
             batch_file = dict(batch)
             batch_file["file_path"] = str(file_path)
             batch_file["file_name"] = file_path.name
             files.append(batch_file)
 
-        output_path = Path(files[0]["file_path"]) if len(files) == 1 else self._write_export_zip(service_type, timestamp, files)
+        output_path = Path(files[0]["file_path"]) if len(files) == 1 else self._write_export_zip(service_type, timestamp, files, stage)
+        ready = list(stage.iterdir())
+        output_path = EXPORT_DIR / output_path.name
+        for f in files:
+            f["file_path"] = str(EXPORT_DIR / f["file_name"])
         validation["file_path"] = str(output_path)
         validation["codes"] = all_codes
         validation["batches"] = [self._public_batch(batch) for batch in validation["batches"]]
@@ -223,8 +228,59 @@ class BetaXMLExporter:
 
         job_id = self.repository.create_export_job(service_type, all_codes, str(output_path), validation)
         self.repository.mark_records_xml_generated(service_type, record_ids)
+        for source in ready:
+            target = EXPORT_DIR / source.name
+            source.replace(target)
+            published.append(target)
         validation["job_id"] = job_id
         return validation
+
+    def _check_message(self, batch, root):
+        # Guard each payload separately, including mixed Regulation and Legacy batches.
+        service = batch["service_type"]
+        if service not in {"UDI_DI.POST", "UDI_DI.PATCH", "DEVICE.POST"}:
+            return
+        by_code = {record["udi_code"]: record for record in batch["records"]}
+        # Package nodes also have an identifier and status, but no independent market information.
+        product_nodes = {qn("device", name) for name in (
+            "UDIDIData", "MDRUDIDIData", "IVDRUDIDIData", "PRUDIDIData", "MDEUData", "IVDEUData")}
+        seen = set()
+        for node in root.iter():
+            if node.tag in product_nodes:
+                status = node.find(qn("udidi", "status"))
+                identifier = node.find(qn("udidi", "identifier"))
+                if status is None or identifier is None:
+                    raise ValueError("Missing UDI identifier or status")
+                code = identifier.findtext(qn("commondi", "DICode"))
+                record = by_code.get(code)
+                if not record or code in seen:
+                    raise ValueError(f"Unexpected UDI identifier: {code}")
+                seen.add(code)
+                data = record["payload"]
+                on_market = status.findtext(qn("commondi", "code")) == "ON_THE_MARKET"
+                markets = node.findall(qn("udidi", "marketInfos"))
+                if markets and (not on_market or data.get("Device Status") != "On the EU market"):
+                    raise ValueError(f"{code} BR-UDID-046 unexpected marketInfos")
+                if service == "UDI_DI.PATCH" and len(markets) != int(self._is_true(data.get("Correct First Market"))):
+                    raise ValueError(f"{code} Unexpected marketInfos in UDI_DI.PATCH")
+            typ = node.get(qn("xsi", "type"), "").split(":")[-1]
+            if not typ.startswith(("MDEU", "IVDEU")) and node.tag.split("}")[-1] not in {"MDEUData", "IVDEUData"}:
+                continue
+            prohibited = {"deviceMarking", "packages", "productionIdentifier", "baseQuantity",
+                          "annexXVI", "annexXVINonMedicalDeviceTypes", "annexXVIPurposes", "nonMedicalDeviceTypes"}
+            if service == "UDI_DI.POST" or any(
+                    child.tag.split("}")[-1] in prohibited or
+                    child.get(qn("xsi", "type"), "").split(":")[-1] in {"CMRSubstanceType", "EndocrineSubstanceType"}
+                    for child in node.iter()):
+                raise ValueError("BR-DTX-UDID-089/095 Legacy XML rejected")
+        if seen != set(by_code):
+            raise ValueError("Missing UDI data in XML")
+        if service == "UDI_DI.PATCH":
+            if any(n.tag in {qn("udidi", "packages"), qn("udidi", "productDesignerActor")} for n in root.iter()):
+                raise ValueError("Unexpected dedicated service in UDI_DI.PATCH")
+            if len(list(root.iter(qn("udidi", "marketInfos")))) != sum(
+                    self._is_true(i["payload"].get("Correct First Market")) for i in batch["records"]):
+                raise ValueError("Unexpected marketInfos in UDI_DI.PATCH")
 
     def _build_batch_root(self, batch: dict):
         records = batch["records"]
@@ -243,18 +299,18 @@ class BetaXMLExporter:
             return self._build_udi_post(records)
         return self._build_device_post(records)
 
-    def _write_batch_xml(self, batch: dict, root: ET.Element, timestamp: str):
+    def _write_batch_xml(self, batch: dict, root: ET.Element, timestamp: str, stage: Path):
         safe_service = batch["service_type"].replace(".", "_")
-        output_path = EXPORT_DIR / f"{safe_service}_{timestamp}_{batch['sequence']:03d}.xml"
+        output_path = stage / f"{safe_service}_{timestamp}_{batch['sequence']:03d}.xml"
         xml_bytes = minidom.parseString(ET.tostring(root, encoding="utf-8")).toprettyxml(
             indent="  ", encoding="UTF-8"
         )
         output_path.write_bytes(xml_bytes)
         return output_path
 
-    def _write_export_zip(self, service_type: str, timestamp: str, files: list[dict]):
+    def _write_export_zip(self, service_type: str, timestamp: str, files: list[dict], stage: Path):
         safe_service = service_type.replace(".", "_")
-        zip_path = EXPORT_DIR / f"{safe_service}_{timestamp}_bulk_upload.zip"
+        zip_path = stage / f"{safe_service}_{timestamp}_bulk_upload.zip"
         csv_text = self._manifest_csv(files)
         html_text = self._manifest_html(service_type, files)
         with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
@@ -354,6 +410,9 @@ class BetaXMLExporter:
         service_type = canonical_service_type(service_type)
         errors = []
         warnings = []
+        if service_type not in {"DEVICE.POST","UDI_DI.POST","UDI_DI.PATCH","Basic_UDI.PATCH",
+                                 "PACKAGE_UDI.PUT","MARKET_INFO.PUT","PRODUCT_DESIGNER.PUT"}:
+            errors.append("不支持的服务 / Unsupported service")
         if not record_ids:
             errors.append("请至少选择一条记录。")
 
@@ -368,16 +427,61 @@ class BetaXMLExporter:
             for item in udis:
                 payload = item["payload"]
                 basic_payload = item.get("basic_payload") or {}
+                if not basic_payload or not item.get("basic"):
+                    errors.append(f"{item['udi_code']} 缺少父级 / Missing Basic")
+                    continue
+                if self.repository.review("conflict", item["basic_code"]):
+                    errors.append(f"{item['basic_code']} 待核对冲突 / Resolve import conflict first")
                 try:
                     profile = registration_profile(basic_payload)
                 except ValueError as exc:
                     errors.append(f"UDI-DI {item['udi_code']} (row {item['row_number']}): {exc}")
                     continue
+                uid = item["udi_code"]
+                def add(issues):
+                    errors.extend(f"{uid} · {issue}" for issue in issues)
+                legacy = profile in rules.LEGACY
+                patch = service_type == "UDI_DI.PATCH"
+                correction = patch and self._is_true(payload.get("Correct First Market"))
+                if legacy and service_type in {"UDI_DI.POST", "PACKAGE_UDI.PUT"}:
+                    errors.append(f"{uid} Legacy 不适用 / Unsupported: {service_type} (089/095)")
+                if service_type.endswith(".PUT"):
+                    add(rules.collection_errors(item, service_type))
+                if service_type == "MARKET_INFO.PUT" and self._is_true(payload.get("Correct First Market")):
+                    errors.append(f"{uid} BR-DTX-UDI-105 请用 UDI_DI.PATCH 更正首投国")
+                if patch:
+                    add(rules.baseline_errors(self.repository, item, "udi"))
                 if not payload.get("UDI-DI Code"):
                     errors.append(f"记录 #{item['id']} 缺少 UDI-DI Code。")
                 if not payload.get("UDI-DI Issuing Entity"):
                     errors.append(f"UDI-DI {item['udi_code']} 缺少 UDI-DI Issuing Entity。")
                 if service_type in {"DEVICE.POST", "UDI_DI.POST", "UDI_DI.PATCH"}:
+                    add(rules.basic_errors(basic_payload, profile))
+                    if service_type in {"UDI_DI.POST", "UDI_DI.PATCH"}:
+                        errors.extend(self._registered_parent_errors(item))
+                    add(rules.boolean_errors(payload))
+                    if not basic_payload.get("Risk Class"):
+                        errors.append(f"{uid} 缺少 Risk Class")
+                    if legacy:
+                        forbidden = rules.legacy_fields(item, self._normal_substance_type)
+                        if forbidden:
+                            if self.repository.review("exclude", uid) != rules.snapshot(item, "exclude"):
+                                errors.append(f"{uid} BR-DTX-UDID-089 请纠正或在详情确认排除 / Review exclusions: {', '.join(forbidden)}")
+                            else:
+                                warnings.append(f"{uid} 089 已排除 / Excluded: {', '.join(forbidden)}")
+                                if item["substance_rows"] is not None:
+                                    item["substance_rows"] = [r for r in item["substance_rows"]
+                                        if self._normal_substance_type(r.get("Substance Type")) not in rules.RESTRICTED]
+                    add(rules.substance_errors(item, profile, self._normal_substance_type, warnings))
+                    if payload.get("Device Status") not in DEVICE_STATUS_MAP or (
+                            (legacy or patch) and payload.get("Device Status") == "Not intended for the EU market"):
+                        errors.append(f"{uid} BR-UDID-073/458 无效设备状态 / Invalid Device Status")
+                    if profile in {"MDR", "IVDR"} and self._is_true(payload.get("PI Software Identification")) and (
+                            self._special_device_code(basic_payload.get("Special Device Type"), basic_payload) != profile + "_SOFTWARE"):
+                        errors.append(f"{uid} BR-DTX-UDI-104 PI Software Identification requires {profile}_SOFTWARE")
+                    for rows, key, other, comment in [(item["warning_rows"], "Warning Type", "CW999", "Comment"),
+                                                       (item["storage_rows"], "Storage Condition Type", "SHC099", "Description")]:
+                        add(msg for _, msg in rules.other_comment_errors(rows, key, other, comment))
                     if not payload.get("Parent Basic UDI-DI"):
                         errors.append(f"UDI-DI {item['udi_code']} 缺少 Parent Basic UDI-DI。")
                     if not payload.get("Device Status"):
@@ -392,7 +496,17 @@ class BetaXMLExporter:
                     if not payload.get("Reference Number"):
                         errors.append(f"UDI-DI {item['udi_code']} 缺少 Reference Number。")
                     status = payload.get("Device Status", "")
-                    if profile != "PR" and status == "On the EU market":
+                    if status != "On the EU market":
+                        if correction:
+                            errors.append(f"{uid} BR-UDID-046 非在售状态不能同时更正首投国，请取消更正 / Clear Correct First Market for this status")
+                        elif item["market_rows"]:
+                            warnings.append(f"{uid} BR-UDID-046 本地保留市场信息，本次不发送 / Markets retained locally and omitted")
+                    if correction:
+                        registered = {self._country_code(c) for c in str(payload.get("Registered Market Countries") or "").split()}
+                        actual = {self._country_code(r.get("Country Code")) for r in item["market_rows"]}
+                        if not registered or actual != registered or profile == "PR":
+                            errors.append(f"{uid} BR-DTX-UDI-103 请核对全部已登记国家 / Check Registered Market Countries")
+                    if correction or (not patch and profile != "PR" and status == "On the EU market"):
                         if not item["market_rows"]:
                             errors.append(
                                 f"UDI-DI {item['udi_code']} 为 On the EU market，缺少 Market Info。"
@@ -400,7 +514,10 @@ class BetaXMLExporter:
                         else:
                             self._validate_market_rows(errors, item)
                     errors.extend(message for _, message in additional_description_errors(payload, basic_payload))
-                    self._validate_package_rows(errors, item)
+                    if not patch and not legacy:
+                        self._validate_package_rows(errors, item)
+                    if patch:
+                        warnings.append(f"{uid} PATCH 不更新包装、原始制造商及普通市场信息 / Use dedicated PUT services")
                     self._validate_number_of_reuses(errors, warnings, item)
                     self._validate_mdr_detail_rows(errors, warnings, item)
                     self._warn_blank_udi_booleans(warnings, item)
@@ -416,12 +533,9 @@ class BetaXMLExporter:
                         checked_basic_enum_codes.add(basic_code)
                         basic = item["basic"]
                         if basic:
-                            if profile == "PR" and basic["cmr_rows"]:
-                                errors.append(f"Basic {basic_code}: PR/SPP 不支持上传 CMR Substances。")
                             self._validate_basic_enum_fields(errors, basic["basic_code"], basic["payload"])
-                            self._validate_cmr_rows(errors, basic["basic_code"], basic.get("cmr_rows") or [])
                             self._warn_blank_basic_booleans(warnings, basic["basic_code"], basic["payload"])
-                if service_type in {"DEVICE.POST", "UDI_DI.POST", "UDI_DI.PATCH", "PRODUCT_DESIGNER.PUT"}:
+                if service_type in {"DEVICE.POST", "UDI_DI.POST", "PRODUCT_DESIGNER.PUT"}:
                     self._validate_product_designer(errors, item, required=service_type == "PRODUCT_DESIGNER.PUT")
                 if service_type == "MARKET_INFO.PUT":
                     if profile == "PR":
@@ -472,7 +586,10 @@ class BetaXMLExporter:
                 if not payload.get("Risk Class"):
                     errors.append(f"Basic UDI-DI {item['basic_code']} 缺少 Risk Class。")
                 self._validate_basic_enum_fields(errors, item["basic_code"], payload)
-                self._validate_cmr_rows(errors, item["basic_code"], item.get("cmr_rows") or [])
+                if self.repository.review("conflict", item["basic_code"]):
+                    errors.append(f"{item['basic_code']} 待核对导入冲突 / Resolve import conflict")
+                errors.extend(f"{item['basic_code']} · {msg}" for msg in rules.basic_errors(payload, profile))
+                errors.extend(f"{item['basic_code']} · {msg}" for msg in rules.baseline_errors(self.repository, item, "basic"))
                 self._certificate_warning_if_needed(warnings, item)
                 _, ver_err = self._next_patch_version(item.get("version"))
                 if ver_err:
@@ -507,6 +624,15 @@ class BetaXMLExporter:
         self._append_consistency_warnings(warnings, service_type, selected_records)
         if not errors:
             result["batches"] = self.plan_export_batches(service_type, selected_records)
+            if any(batch["service_type"] == "UDI_DI.POST" and any(
+                    registration_profile(r["basic_payload"]) in rules.LEGACY for r in batch["records"])
+                    for batch in result["batches"]):
+                errors.append("BR-DTX-UDID-095 Legacy 不允许追加 / No Legacy UDI_DI.POST")
+            if service_type == "DEVICE.POST" and include_udi_post:
+                for batch in result["batches"]:
+                    if batch["service_type"] == "UDI_DI.POST":
+                        for item in batch["records"]:
+                            errors.extend(self._registered_parent_errors(item))
             batch_codes = [code for batch in result["batches"] for code in batch["codes"]]
             if len(batch_codes) != len(record_ids) or len(set(batch_codes)) != len(batch_codes):
                 result["errors"].append("导出分片计划与选中记录数量不一致，已阻止导出以避免漏传或重复。")
@@ -525,6 +651,20 @@ class BetaXMLExporter:
                     "本次包含跨 service 顺序导出：请先上传对应 DEVICE.POST 并确认 EUDAMED 成功，再上传依赖的 UDI_DI.POST。"
                 )
         return result
+
+    def _registered_parent_errors(self, item):
+        uid = item["udi_code"]
+        errors = []
+        prior = self.repository.review("basic", item["basic_code"])
+        if not prior and (item["basic"]["state"] == "registered" or
+                          self.repository.review("registration_seen", item["basic_code"])):
+            errors.append(f"{uid} 请先在 Basic 详情核实登记基线 / Verify registered Basic first (033)")
+        if prior:
+            current = rules.snapshot(dict(item["basic"], version=prior["version"]), "basic")
+            for key, registered in prior["fields"].items():
+                if registered != current["fields"].get(key):
+                    errors.append(f"{uid} Basic {key} 与登记记录不同 / Registered Basic mismatch (033)")
+        return errors
 
     def _certificate_warning_if_needed(self, warnings: list[str], basic: dict):
         payload = basic.get("payload") or {}
@@ -966,6 +1106,8 @@ class BetaXMLExporter:
             if not package_code:
                 errors.append(f"UDI-DI {udi_code} 的 Package Info 缺少 Package UDI-DI Code。")
                 continue
+            if package_code == udi_code:
+                errors.append(f"{udi_code} 包装代码与根标识相同 / Duplicate root identifier")
             if package_code in package_by_code:
                 errors.append(f"UDI-DI {udi_code} 的 Package UDI-DI Code {package_code} 重复。")
             package_by_code[package_code] = row
@@ -1004,6 +1146,11 @@ class BetaXMLExporter:
             return
         if not rows:
             return
+        countries = [self._country_code(row.get("Country Code")) for row in rows]
+        if any(c not in ENUM_SOURCES["country_code"] for c in countries):
+            errors.append(f"{udi_code} 无效的市场国家 / Invalid market country")
+        if not all(countries) or len(countries) != len(set(countries)):
+            errors.append(f"{udi_code} BR-DTX-UDID-098 请核对缺失或重复的市场国家 / Missing or duplicate country")
         first_market_count = sum(
             1 for row in rows
             if self._is_true(row.get("Originally Placed on Market"))
@@ -1023,7 +1170,7 @@ class BetaXMLExporter:
             return  # These rows are blocking errors in _validate_pr_udi_fields.
         if profile != "MDR":
             if clinical_rows:
-                warnings.append(f"UDI-DI {udi_code} 填写了 Clinical Sizes，但该结构仅适用于 MDR UDI-DI；导出时会忽略。")
+                warnings.append(f"UDI-DI {udi_code} 填写了 Clinical Sizes，本工具暂未开放此路径 / Not supported by this tool for this profile.")
             if annex_rows:
                 warnings.append(f"UDI-DI {udi_code} 填写了 Annex XVI Purposes，但该结构仅适用于 MDR UDI-DI；导出时会忽略。")
             return
@@ -1061,14 +1208,6 @@ class BetaXMLExporter:
                 errors.append(
                     f"Basic UDI-DI {basic_code} 非 MDR Class IIb 植入器械，按 RULE-00182 不适用 WET / IIb_implantable_exceptions，请留空或填 FALSE。"
                 )
-
-    def _validate_cmr_rows(self, errors: list[str], basic_code: str, rows: list[dict]):
-        for row in rows or []:
-            raw_type = str(row.get("Substance Type") or "").strip()
-            if not raw_type:
-                errors.append(f"Basic UDI-DI {basic_code} 的 CMR Substances 缺少 Substance Type。")
-            elif not self._normal_substance_type(raw_type):
-                errors.append(f"Basic UDI-DI {basic_code} 的 CMR/Substance Type {raw_type} 不在当前支持的安全输出类型中。")
 
     def _validate_clinical_size_rows(self, errors: list[str], item: dict):
         rows = item.get("clinical_size_rows") or []
@@ -1153,6 +1292,10 @@ class BetaXMLExporter:
         payload = basic["payload"]
         code = basic["basic_code"]
         if profile != "PR":
+            for index, row in enumerate(basic.get("cert_rows") or [], 1):
+                if not rules.valid_certificate_expiry(row.get("Expiry Date")):
+                    errors.append(f"Basic {code} · Device Certificates #{index} · Expiry Date "
+                                  "必须为有效日期 / Enter a valid date (YYYY-MM-DD).")
             self._validate_authorised_representative(errors, code, payload)
             if payload.get("PR Medical Purpose Language"):
                 errors.append(f"Basic {code}: PR Medical Purpose Language 仅适用于 PR/SPP。")
@@ -1248,6 +1391,11 @@ class BetaXMLExporter:
             return
         if registration_profile(item.get("basic_payload") or data) == "PR":
             errors.append(prefix + "独立 PR/SPP 暂不支持原始制造商上传。")
+        if srn and srn == item["basic_payload"].get("Manufacturer SRN"):
+            errors.append(prefix + "BR-UDID-724 制造商不能是其自身 / Same manufacturer")
+        if name and (not all(values.get("Product Designer " + k) for k in ("Country", "Post Code", "City"))
+                     or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", values.get("Product Designer Email", ""))):
+            errors.append(prefix + "BR-UDID-725 请填写 / Required: Country, Post Code, City, Product Designer Email")
         if srn and details:
             errors.append(prefix + "SRN 与组织信息只能选择一种，不能同时填写。")
         if srn:
@@ -1280,6 +1428,8 @@ class BetaXMLExporter:
         if not (srn or name):
             return
         actor = ET.SubElement(parent, qn(prefix, "productDesignerActor"))
+        if prefix == "pda":
+            self._text(actor, "e", "version", str(int(data["Original Manufacturer Current Version"]) + 1))
         if srn:
             self._text(actor, "udidi", "productDesignerActorCode", srn)
             return
@@ -1288,8 +1438,12 @@ class BetaXMLExporter:
             address = ET.SubElement(organisation, qn("party", "geographicAddress"))
             for field, tag in (("City", "city"), ("Country", "country"), ("Post Code", "postCode"), ("Street", "street"), ("Street Number", "streetNum")):
                 self._text(address, "address", tag, data.get("Product Designer " + field))
+        contacts = ET.SubElement(organisation, qn("party", "contactsDetails"))
+        contact = ET.SubElement(contacts, qn("address", "contactDetail"))
+        self._text(contact, "address", "eMail", data["Product Designer Email"])
+        self._text(contact, "address", "public", "true")
         text = ET.SubElement(organisation, qn("udidi", "organizationName"))
-        self._text(text, "lsn", "language", "ANY")
+        self._text(text, "lsn", "language", "ANY")  # BR-UDID-718
         self._text(text, "lsn", "textValue", name)
 
     def _build_product_designer_put(self, udis):
@@ -1452,7 +1606,10 @@ class BetaXMLExporter:
             payload.get("UDI-DI Code"),
             payload.get("UDI-DI Issuing Entity"),
         )
-        self._append_market_information(node, item.get("market_rows") or [], container_prefix="marketinfo")
+        self._append_market_information(node, item.get("market_rows") or [], container_prefix="marketinfo",
+                                        version=int(payload["Market Current Version"]) + 1)
+        profile = registration_profile(item["basic_payload"])
+        self._text(node, "marketinfo", "deviceCriterion", "LEGACY" if profile in rules.LEGACY else "STANDARD")
         return node
 
     def _build_package_udi_node(self, item: dict):
@@ -1465,7 +1622,7 @@ class BetaXMLExporter:
             payload.get("UDI-DI Code"),
             payload.get("UDI-DI Issuing Entity"),
         )
-        self._append_packages(node, item.get("package_rows") or [], payload)
+        self._append_packages(node, item.get("package_rows") or [], payload, int(payload["Package Current Version"]) + 1)
         return node
 
     def _build_device_basic_node(
@@ -1545,7 +1702,7 @@ class BetaXMLExporter:
             self._bool(parent, "commondi", "selfTesting", data.get("Self-Testing (IVDR)"))
             return
 
-        self._bool(parent, "basicudi", "humanProductCheck", False)
+        self._bool(parent, "basicudi", "humanProductCheck", data[rules.HUMAN])
         is_mdr_iib_implantable = (
             profile == "MDR"
             and str(data.get("Risk Class") or "").strip() == "Class IIb"
@@ -1645,17 +1802,22 @@ class BetaXMLExporter:
 
         self._text(parent, "udidi", "website", self._website_url(data))
         self._append_storage_conditions(parent, item["storage_rows"])
-        self._append_packages(parent, item["package_rows"], data)
+        if not include_version and profile not in rules.LEGACY:
+            self._append_packages(parent, item["package_rows"], data)
         self._append_warnings(parent, item["warning_rows"])
         if profile == "PR":
             return
         self._text(parent, "udidi", "numberOfReuses", self._number_of_reuses(data))
-        self._append_market_information(parent, item["market_rows"])
-        self._append_device_marking(parent, data)
+        if data.get("Device Status") == "On the EU market" and (
+                not include_version or self._is_true(data.get("Correct First Market"))):
+            self._append_market_information(parent, item["market_rows"])
+        if profile not in rules.LEGACY:
+            self._append_device_marking(parent, data)
         if profile in {"MDR", "IVDR"} and self._has_value(data.get("Quantity of Device")):
             self._text(parent, "udidi", "baseQuantity", data.get("Quantity of Device"))
 
-        self._append_product_designer(parent, data)
+        if not include_version:
+            self._append_product_designer(parent, data)
 
         if profile == "MDR":
             self._append_annex_xvi(parent, item.get("annex_xvi_rows") or [])
@@ -1667,7 +1829,8 @@ class BetaXMLExporter:
 
         self._bool(parent, "udidi", "latex", data.get("Containing Latex"))
         self._bool(parent, "udidi", "reprocessed", data.get("Reprocessed Single Use Device"))
-        self._append_substances(parent, item["basic"]["cmr_rows"])
+        self._append_substances(parent, [r for r in item.get("substance_rows") or []
+            if profile == "MDR" or self._normal_substance_type(r.get("Substance Type")) in {rules.BLOOD, rules.DRUG}])
         if profile == "MDR":
             self._append_clinical_sizes(parent, item.get("clinical_size_rows") or [])
 
@@ -1799,13 +1962,15 @@ class BetaXMLExporter:
 
     def _comment_language(self, language, code: str, other_code: str) -> str:
         if code == other_code:
-            return (language or "EN").upper()
-        return "ANY"
+            return (language or "").upper()
+        return ""
 
-    def _append_market_information(self, parent: ET.Element, market_rows: list[dict], container_prefix: str = "udidi"):
+    def _append_market_information(self, parent: ET.Element, market_rows: list[dict], container_prefix: str = "udidi", version=None):
         if not market_rows:
             return
         node = ET.SubElement(parent, qn(container_prefix, "marketInfos"))
+        if version is not None:
+            self._text(node, "e", "version", str(version))
         for row in market_rows:
             item = ET.SubElement(node, qn("marketinfo", "marketInfo"))
             self._text(item, "marketinfo", "country", self._country_code(row.get("Country Code")))
@@ -1814,8 +1979,7 @@ class BetaXMLExporter:
             self._text(item, "marketinfo", "startDate", row.get("Start Date"))
 
     def _country_code(self, value) -> str:
-        code = str(value or "").strip().upper()
-        return COUNTRY_CODE_MAP.get(code, code)
+        return rules.market_country(value)
 
     def _append_warnings(self, parent: ET.Element, rows: list[dict]):
         if not rows:
@@ -1826,9 +1990,9 @@ class BetaXMLExporter:
             if row.get("Comment"):
                 comments = ET.SubElement(node, qn("commondi", "comments"))
                 name = ET.SubElement(comments, qn("lsn", "name"))
-                ET.SubElement(name, qn("lsn", "language")).text = self._comment_language(
+                self._text(name, "lsn", "language", self._comment_language(
                     row.get("Language"), self._enum_code(row.get("Warning Type")), "CW999"
-                )
+                ))
                 ET.SubElement(name, qn("lsn", "textValue")).text = str(row.get("Comment"))
             self._text(node, "commondi", "warningValue", self._enum_code(row.get("Warning Type")))
 
@@ -1841,9 +2005,9 @@ class BetaXMLExporter:
             if row.get("Description"):
                 comments = ET.SubElement(node, qn("commondi", "comments"))
                 name = ET.SubElement(comments, qn("lsn", "name"))
-                ET.SubElement(name, qn("lsn", "language")).text = self._comment_language(
+                self._text(name, "lsn", "language", self._comment_language(
                     row.get("Language"), self._enum_code(row.get("Storage Condition Type")), "SHC099"
-                )
+                ))
                 ET.SubElement(name, qn("lsn", "textValue")).text = str(row.get("Description"))
             self._text(node, "commondi", "storageHandlingConditionValue", self._enum_code(row.get("Storage Condition Type")))
 
@@ -1904,7 +2068,7 @@ class BetaXMLExporter:
             [(row.get("Measure Unit Description Language") or "EN", row.get("Measure Unit Description"))],
         )
 
-    def _append_packages(self, parent: ET.Element, package_rows: list[dict], payload: dict):
+    def _append_packages(self, parent: ET.Element, package_rows: list[dict], payload: dict, version=None):
         if not package_rows:
             return
         package_by_code = {
@@ -1913,7 +2077,20 @@ class BetaXMLExporter:
             if str(row.get("Package UDI-DI Code") or "").strip()
         }
         container = ET.SubElement(parent, qn("udidi", "packages"))
-        for row in package_rows:
+        if version is not None:
+            self._text(container, "e", "version", str(version))
+
+        def depth(row):
+            visited = set()
+            while str(row.get("Contains DI Code") or "").strip() in package_by_code:
+                child = str(row["Contains DI Code"]).strip()
+                if child in visited:
+                    raise ValueError("Package cycle")
+                visited.add(child)
+                row = package_by_code[child]
+            return len(visited)
+
+        for row in sorted(package_rows, key=depth, reverse=True):
             if not row.get("Package UDI-DI Code") or not row.get("Quantity per Package"):
                 continue
             child_code = str(row.get("Contains DI Code") or "").strip() or payload.get("UDI-DI Code")
@@ -1954,7 +2131,8 @@ class BetaXMLExporter:
         if not rows:
             return
         container = ET.SubElement(parent, qn("udidi", "substances"))
-        for row in rows:
+        for group in rules.group_substances(rows):
+            row = group[0]
             normal_type = self._normal_substance_type(row.get("Substance Type"))
             if not normal_type:
                 continue
@@ -1962,9 +2140,11 @@ class BetaXMLExporter:
             substance.set(qn("xsi", "type"), self._substance_type(normal_type))
             if row.get("Substance Name"):
                 names = ET.SubElement(substance, qn("udidi", "names"))
-                name = ET.SubElement(names, qn("lsn", "name"))
-                ET.SubElement(name, qn("lsn", "language")).text = (row.get("Language") or "ANY").upper()
-                ET.SubElement(name, qn("lsn", "textValue")).text = str(row.get("Substance Name"))
+                for translation in group:
+                    name = ET.SubElement(names, qn("lsn", "name"))
+                    if not (row.get("CAS Code") or row.get("EC Code")):
+                        self._text(name, "lsn", "language", translation["Language"].strip().upper())
+                    self._text(name, "lsn", "textValue", translation["Substance Name"])
             if normal_type in {"CMR 1A", "CMR 1B", "Endocrine Disrupting"}:
                 self._text(substance, "udidi", "CASCode", row.get("CAS Code"))
                 self._text(substance, "udidi", "ECCode", row.get("EC Code"))
@@ -2165,7 +2345,7 @@ class BetaXMLExporter:
         return node
 
     def _is_true(self, value) -> bool:
-        return str(value).strip().upper() in {"TRUE", "YES", "1"}
+        return rules.truth(value)
 
     def _has_value(self, value) -> bool:
         return value not in (None, "")

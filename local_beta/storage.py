@@ -1,5 +1,8 @@
+from contextvars import ContextVar
 import json
 import sqlite3
+from pathlib import Path
+from uuid import uuid4
 from contextlib import contextmanager
 from datetime import datetime, timezone
 
@@ -7,7 +10,7 @@ from .constants import DATA_DIR, DB_PATH, EXPORT_DIR, UPLOAD_DIR
 
 
 def utc_now() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    return datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
 
 
 def canonical_json(value) -> str:
@@ -41,14 +44,51 @@ def _json_list(raw: str) -> list:
 
 class Repository:
     def __init__(self, db_path=DB_PATH):
+        self._connection = ContextVar("transaction", default=None)
         self.db_path = db_path
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
         EXPORT_DIR.mkdir(parents=True, exist_ok=True)
+        self._backup_before_upgrade()
         self.init_db()
+
+    def _backup_before_upgrade(self):
+        path = Path(self.db_path)
+        if not path.is_file():
+            return
+        with self.connect() as source:
+            columns = {r["name"] for r in source.execute("PRAGMA table_info(udi_records)")}
+            if not columns or "substances_json" in columns:
+                return
+            backup = path.with_name(f"{path.name}.pre-1.0.10-{uuid4().hex}.bak")
+            dest = sqlite3.connect(backup)
+            try:
+                source.backup(dest)
+                if dest.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+                    raise RuntimeError("升级前备份校验失败 / Backup verification failed")
+            finally:
+                dest.close()
+
+    @contextmanager
+    def transaction(self):
+        """One snapshot and one commit per operation, including nested repository calls."""
+        if self._connection.get() is not None:
+            yield self._connection.get()
+            return
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            token = self._connection.set(conn)
+            try:
+                yield conn
+            finally:
+                self._connection.reset(token)
 
     @contextmanager
     def connect(self):
+        active = self._connection.get()
+        if active is not None:
+            yield active
+            return
         conn = sqlite3.connect(self.db_path)
         conn.row_factory = sqlite3.Row
         try:
@@ -61,6 +101,11 @@ class Repository:
         with self.connect() as conn:
             conn.executescript(
                 """
+                CREATE TABLE IF NOT EXISTS reviews (
+                    id INTEGER PRIMARY KEY, scope TEXT NOT NULL, code TEXT NOT NULL,
+                    snapshot TEXT NOT NULL, source TEXT NOT NULL, reviewed_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS review_lookup ON reviews(scope, code, id);
                 CREATE TABLE IF NOT EXISTS imports (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     filename TEXT NOT NULL,
@@ -141,6 +186,8 @@ class Repository:
             conn.execute("ALTER TABLE udi_records ADD COLUMN trade_names_json TEXT NOT NULL DEFAULT '[]'")
         if table == "udi_records" and "clinical_sizes_json" not in existing:
             conn.execute("ALTER TABLE udi_records ADD COLUMN clinical_sizes_json TEXT NOT NULL DEFAULT '[]'")
+        if table == "udi_records" and "substances_json" not in existing:
+            conn.execute("ALTER TABLE udi_records ADD COLUMN substances_json TEXT")
         if table == "udi_records" and "annex_xvi_json" not in existing:
             conn.execute("ALTER TABLE udi_records ADD COLUMN annex_xvi_json TEXT NOT NULL DEFAULT '[]'")
         if table == "basic_records" and "cert_json" not in existing:
@@ -156,6 +203,38 @@ class Repository:
                 last_change_type = CASE WHEN last_change_type = '' THEN 'existing' ELSE last_change_type END
             """
         )
+
+    def review(self, scope, code):
+        with self.connect() as conn:
+            row = conn.execute("SELECT snapshot FROM reviews WHERE scope=? AND code=? ORDER BY id DESC LIMIT 1",
+                               (scope, code)).fetchone()
+            return json.loads(row[0]) if row else None
+
+    def unresolved_conflicts(self, code):
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT id,source,reviewed_at,snapshot FROM reviews WHERE scope='conflict' AND code=? ORDER BY id DESC",
+                (code,))
+            active = []
+            for row in rows:
+                detail = json.loads(row["snapshot"])
+                if not detail:
+                    break
+                active.append(dict(id=row["id"], file=row["source"], date=row["reviewed_at"],
+                                   issues=detail.get("issues", []) if isinstance(detail, dict) else []))
+            return active
+
+    def record_review(self, scope, code, snapshot, source):
+        if not source.strip():
+            raise ValueError("请填写核对人及依据 / Reviewer and evidence required")
+        with self.connect() as conn:
+            conn.execute("INSERT INTO reviews(scope,code,snapshot,source,reviewed_at) VALUES(?,?,?,?,?)",
+                         (scope, code, _json(snapshot), source, utc_now()))
+
+    def children(self, code):
+        with self.connect() as conn:
+            return [self._row_to_udi_dict(r) for r in conn.execute(
+                "SELECT * FROM udi_records WHERE basic_code=? ORDER BY id", (code,))]
 
     def create_import(self, filename: str, summary: dict, validation: dict) -> int:
         with self.connect() as conn:
@@ -194,6 +273,11 @@ class Repository:
         cert_json = _json(cert_rows or [])
         with self.connect() as conn:
             existing = conn.execute("SELECT * FROM basic_records WHERE basic_code = ?", (basic_code,)).fetchone()
+            if existing:
+                original = json.loads(existing["payload_json"])
+                if any(original.get(k) and payload.get(k) != original[k] for k in
+                       ("Issuing Entity", "Manufacturer SRN", "Applicable Legislation")):
+                    raise ValueError("Basic 身份冲突 / Basic identity collision")
             if existing is None:
                 cursor = conn.execute(
                     """
@@ -238,6 +322,7 @@ class Repository:
             action = "updated" if changed_fields else "unchanged"
             next_state = self._state_after_import(existing["state"], action)
             if action == "updated":
+                conn.execute("UPDATE udi_records SET last_changed_at=? WHERE basic_code=?", (now, basic_code))
                 conn.execute(
                     """
                     UPDATE basic_records
@@ -288,6 +373,7 @@ class Repository:
         annex_xvi_rows: list[dict] | None = None,
         version: str = "",
         is_sample: int = 0,
+        substance_rows: list[dict] | None = None,
     ) -> dict | None:
         now = utc_now()
         udi_code = str(payload.get("UDI-DI Code", "") or "").strip()
@@ -304,14 +390,18 @@ class Repository:
         annex_xvi_json = _json(annex_xvi_rows or [])
         with self.connect() as conn:
             existing = conn.execute("SELECT * FROM udi_records WHERE udi_code = ?", (udi_code,)).fetchone()
+            if existing and (basic_code != existing["basic_code"] or
+                             json.loads(existing["payload_json"]).get("UDI-DI Issuing Entity") != payload.get("UDI-DI Issuing Entity")):
+                raise ValueError("禁止改挂 UDI / Parent Basic cannot change")
+            substances = _json(substance_rows) if substance_rows is not None else (existing["substances_json"] if existing else None)
             if existing is None:
                 cursor = conn.execute(
                     """
                     INSERT INTO udi_records
                     (udi_code, basic_code, import_id, row_number, payload_json, market_json, warnings_json,
-                     storage_json, package_json, trade_names_json, clinical_sizes_json, annex_xvi_json, version, state, created_at, updated_at,
+                     storage_json, package_json, trade_names_json, clinical_sizes_json, annex_xvi_json, substances_json, version, state, created_at, updated_at,
                      first_imported_at, last_imported_at, last_changed_at, last_change_type, is_sample)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, 'created', ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, 'created', ?)
                     """,
                     (
                         udi_code,
@@ -326,6 +416,7 @@ class Repository:
                         trade_names_json,
                         clinical_sizes_json,
                         annex_xvi_json,
+                        substances,
                         version,
                         now,
                         now,
@@ -352,6 +443,7 @@ class Repository:
                     "trade_names_json": trade_names_json,
                     "clinical_sizes_json": clinical_sizes_json,
                     "annex_xvi_json": annex_xvi_json,
+                    "substances_json": substances,
                     "version": effective_version,
                     "is_sample": 1 if is_sample else 0,
                 },
@@ -365,6 +457,7 @@ class Repository:
                     "trade_names_json": "Trade Names",
                     "clinical_sizes_json": "Clinical Sizes",
                     "annex_xvi_json": "Annex XVI Purposes",
+                    "substances_json": "CMR Substances",
                     "version": "version",
                     "is_sample": "sample flag",
                 },
@@ -376,7 +469,7 @@ class Repository:
                     """
                     UPDATE udi_records
                     SET basic_code = ?, import_id = ?, row_number = ?, payload_json = ?, market_json = ?,
-                        warnings_json = ?, storage_json = ?, package_json = ?, trade_names_json = ?, clinical_sizes_json = ?, annex_xvi_json = ?,
+                        warnings_json = ?, storage_json = ?, package_json = ?, trade_names_json = ?, clinical_sizes_json = ?, annex_xvi_json = ?, substances_json = ?,
                         version = ?, state = ?,
                         updated_at = ?, last_imported_at = ?, last_changed_at = ?, last_change_type = ?, is_sample = ?
                     WHERE id = ?
@@ -393,6 +486,7 @@ class Repository:
                         trade_names_json,
                         clinical_sizes_json,
                         annex_xvi_json,
+                        substances,
                         effective_version,
                         next_state,
                         now,
@@ -420,6 +514,9 @@ class Repository:
         changed = []
         for key, value in incoming.items():
             old_value = existing[key]
+            if key == "substances_json" and (value is None) != (old_value is None):
+                changed.append(labels[key])
+                continue
             if key.endswith("_json"):
                 old_value = json.loads(old_value or "[]")
                 value = json.loads(value or "[]")
@@ -430,7 +527,7 @@ class Repository:
     def _state_after_import(self, state: str, action: str) -> str:
         if action != "updated":
             return state
-        if state in {"xml_generated", "submitted"}:
+        if state == "xml_generated":
             return "pending_update"
         return state
 
@@ -518,6 +615,7 @@ class Repository:
             "Presence of Human Tissues": "FALSE",
             "Presence of Animal Tissues": "FALSE",
             "Medicinal Product Device": "FALSE",
+            "Human Blood or Plasma Derivative": "FALSE",
             "Additional Description": "Sample data only - do not submit to EUDAMED",
             "Device Model": "",
             "Authorised Representative SRN": "NL-AR-000000001",
@@ -631,6 +729,15 @@ class Repository:
             return conn.execute(
                 "SELECT * FROM imports ORDER BY id DESC LIMIT ?", (limit,)
             ).fetchall()
+
+    def published(self, filename):
+        with self.connect() as conn:
+            for row in conn.execute("SELECT file_path,validation_json FROM export_jobs WHERE file_path LIKE ? OR validation_json LIKE ? ORDER BY id DESC",
+                                    ("%" + filename, "%" + filename + "%")):
+                if Path(row[0]).name == filename or any(f.get("file_name") == filename
+                        for f in json.loads(row[1]).get("files", [])):
+                    return True
+        return False
 
     def recent_exports(self, limit: int = 5) -> list[sqlite3.Row]:
         with self.connect() as conn:
@@ -982,13 +1089,16 @@ class Repository:
                 ).fetchall()
                 udi_to_basic = {row["udi_code"]: row["basic_code"] for row in udi_rows}
             rows = conn.execute(
-                "SELECT code_list_json, created_at FROM export_jobs ORDER BY created_at"
+                "SELECT service_type, code_list_json, created_at FROM export_jobs ORDER BY created_at, id"
             ).fetchall()
         for row in rows:
+            service = row["service_type"]
+            if service.endswith(".PUT") or service in {"MARKET_INFO.PATCH", "PACKAGE_UDI.PATCH"}:
+                continue
             for code in self._parse_code_list(row["code_list_json"]):
-                if code in requested_codes:
+                if code in requested_codes and (entity_type == "basic") == (service == "Basic_UDI.PATCH"):
                     last_export_by_code[code] = row["created_at"]
-                if entity_type == "basic" and udi_to_basic.get(code) in requested_codes:
+                if entity_type == "basic" and service == "DEVICE.POST" and udi_to_basic.get(code) in requested_codes:
                     last_export_by_code[udi_to_basic[code]] = row["created_at"]
         return last_export_by_code
 
@@ -1035,9 +1145,8 @@ class Repository:
         return self._row_to_basic_dict(row) if row else None
 
     def get_udi(self, record_id: int) -> dict | None:
-        with self.connect() as conn:
-            row = conn.execute("SELECT * FROM udi_records WHERE id = ?", (record_id,)).fetchone()
-        return self._row_to_udi_dict(row) if row else None
+        items = self.get_udis_by_ids([record_id])
+        return items[0] if items else None
 
     def get_udi_by_code(self, udi_code: str) -> dict | None:
         with self.connect() as conn:
@@ -1058,7 +1167,7 @@ class Repository:
         placeholders = ",".join("?" for _ in record_ids)
         with self.connect() as conn:
             rows = conn.execute(
-                f"SELECT u.*, b.payload_json AS basic_payload_json, b.cmr_json AS basic_cmr_json, "
+                f"SELECT u.*, b.payload_json AS basic_payload_json, b.state AS parent_state, b.cmr_json AS basic_cmr_json, "
                 f"b.cert_json AS basic_cert_json FROM udi_records u "
                 f"LEFT JOIN basic_records b ON b.basic_code = u.basic_code "
                 f"WHERE u.id IN ({placeholders}) ORDER BY u.id",
@@ -1068,9 +1177,9 @@ class Repository:
         for row in rows:
             record = self._row_to_udi_dict(row)
             record["basic"] = {
-                "basic_code": record["basic_code"], "payload": record["basic_payload"],
+                "basic_code": record["basic_code"], "payload": record["basic_payload"], "state": row["parent_state"],
                 "cmr_rows": _json_list(row["basic_cmr_json"]), "cert_rows": _json_list(row["basic_cert_json"]),
-            }
+            } if record["basic_payload"] else None
             records.append(record)
         return records
 
@@ -1088,16 +1197,23 @@ class Repository:
     def update_basic(self, record_id: int, payload: dict, cmr_rows: list[dict], cert_rows: list[dict], version: str, state: str, notes: str):
         now = utc_now()
         with self.connect() as conn:
+            current = self.get_basic(record_id)
+            if not current or any(current["payload"].get(key) != payload.get(key) for key in
+                    ("Basic UDI-DI Code", "Issuing Entity", "Manufacturer SRN", "Applicable Legislation")):
+                raise ValueError("Basic 标识不可更改 / Identifier locked")
+            if current["state"] == "registered" and state != "registered":
+                conn.execute("INSERT INTO reviews(scope,code,snapshot,source,reviewed_at) VALUES(?,?,?,?,?)",
+                             ("registration_seen", current["basic_code"], "true", "Basic status", now))
+            conn.execute("UPDATE udi_records SET last_changed_at=? WHERE basic_code=?", (now, current["basic_code"]))
             conn.execute(
                 """
                 UPDATE basic_records
-                SET payload_json = ?, cmr_json = ?, cert_json = ?, version = ?, state = ?, notes = ?,
+                SET payload_json = ?, cert_json = ?, version = ?, state = ?, notes = ?,
                     updated_at = ?, last_changed_at = ?, last_change_type = 'updated'
                 WHERE id = ?
                 """,
                 (
                     _json(payload),
-                    _json(cmr_rows),
                     _json(cert_rows),
                     version,
                     state,
@@ -1122,12 +1238,18 @@ class Repository:
         version: str,
         state: str,
         notes: str,
+        substance_rows=None,
     ):
         now = utc_now()
         with self.connect() as conn:
-            existing = conn.execute("SELECT basic_code FROM udi_records WHERE id = ?", (record_id,)).fetchone()
+            existing = conn.execute("SELECT basic_code, udi_code, payload_json FROM udi_records WHERE id = ?", (record_id,)).fetchone()
             current_basic_code = existing["basic_code"] if existing else ""
-            next_basic_code = str(payload.get("Parent Basic UDI-DI", "") or "").strip() or current_basic_code
+            next_basic_code = str(payload.get("Parent Basic UDI-DI", "") or "").strip()
+            if (not existing or next_basic_code != current_basic_code or payload.get("UDI-DI Code") != existing["udi_code"]
+                    or json.loads(existing["payload_json"]).get("UDI-DI Issuing Entity") != payload.get("UDI-DI Issuing Entity")):
+                raise ValueError("UDI 或父级标识不可更改 / Identifiers are locked")
+            if substance_rows is not None:
+                conn.execute("UPDATE udi_records SET substances_json=? WHERE id=?", (_json(substance_rows), record_id))
             conn.execute(
                 """
                 UPDATE udi_records
@@ -1174,19 +1296,19 @@ class Repository:
             return int(cursor.lastrowid)
 
     def mark_records_xml_generated(self, service_type: str, record_ids: list[int]):
-        if not record_ids:
+        if service_type.endswith(".PUT") or not record_ids:
             return
         now = utc_now()
         placeholders = ",".join("?" for _ in record_ids)
         with self.connect() as conn:
             if service_type == "Basic_UDI.PATCH":
                 conn.execute(
-                    f"UPDATE basic_records SET state = 'xml_generated', updated_at = ? WHERE id IN ({placeholders})",
+                    f"UPDATE basic_records SET state = 'xml_generated', updated_at = ? WHERE state NOT IN ('registered','submitted') AND id IN ({placeholders})",
                     [now, *record_ids],
                 )
                 return
             conn.execute(
-                f"UPDATE udi_records SET state = 'xml_generated', updated_at = ? WHERE id IN ({placeholders})",
+                f"UPDATE udi_records SET state = 'xml_generated', updated_at = ? WHERE state NOT IN ('registered','submitted') AND id IN ({placeholders})",
                 [now, *record_ids],
             )
             if service_type == "DEVICE.POST":
@@ -1199,7 +1321,7 @@ class Repository:
                 if basic_codes:
                     basic_placeholders = ",".join("?" for _ in basic_codes)
                     conn.execute(
-                        f"UPDATE basic_records SET state = 'xml_generated', updated_at = ? WHERE basic_code IN ({basic_placeholders})",
+                        f"UPDATE basic_records SET state = 'xml_generated', updated_at = ? WHERE state NOT IN ('registered','submitted') AND basic_code IN ({basic_placeholders})",
                         [now, *basic_codes],
                     )
 
@@ -1299,6 +1421,7 @@ class Repository:
             "package_rows": json.loads(row["package_json"]),
             "trade_name_rows": json.loads(row["trade_names_json"]) if "trade_names_json" in row.keys() else [],
             "clinical_size_rows": json.loads(row["clinical_sizes_json"]) if "clinical_sizes_json" in row.keys() else [],
+            "substance_rows": json.loads(row["substances_json"]) if "substances_json" in row.keys() and row["substances_json"] else None,
             "annex_xvi_rows": json.loads(row["annex_xvi_json"]) if "annex_xvi_json" in row.keys() else [],
             "version": row["version"],
             "state": row["state"],

@@ -1,4 +1,5 @@
 import json
+from hashlib import sha256
 import re
 import sys
 from collections import defaultdict
@@ -14,6 +15,9 @@ from .legacy_identifiers import (
     resolve_legacy_identifiers,
 )
 from .storage import Repository
+from . import submission as rules
+from .reconciliation import reconcile
+from EUDAMED_TOOL_v2.validator import boolean
 from .template_schema import (
     ENTRY_SHEETS,
     IMPORT_ENTRY_SHEETS,
@@ -108,13 +112,48 @@ class WorkbookImporter:
             source.close()
         return workbook
 
-    def import_workbook(self, workbook_path: Path, *, reviewed_changes=None) -> dict:
+    def import_workbook(self, workbook_path: Path, *, reviewed_changes=None, choices=None) -> dict:
+        digest = sha256(workbook_path.read_bytes()).hexdigest() if reviewed_changes else ""
         wb = self._load_import_workbook(workbook_path)
-        parsed, import_meta, format_warnings, migration_warnings, identifier_errors = self._parse_workbook(wb)
-        changes = self._check_basic_classifications(parsed, import_meta, review=reviewed_changes is not None)
-        if reviewed_changes is not None and changes != reviewed_changes:
-            return {"review_required": changes}
+        parsed, meta, formats, warnings, errors = self._parse_workbook(wb)
+        with self.repository.transaction():
+            changes = reconcile(self.repository, parsed, meta, errors, warnings, self._invalid_details)
+            if changes:
+                digest = digest or sha256(workbook_path.read_bytes()).hexdigest()
+                for item in changes:
+                    item.update(workbook=digest, skipped=meta["skipped"])
+            if changes != (reviewed_changes or []):
+                return {"review_required": changes}
+            if any(c["options"] and (choices or {}).get(str(i)) not in c["options"]
+                   for i, c in enumerate(changes)):
+                return {"review_required": changes}
+            for index, change in enumerate(changes):
+                if change["options"]:
+                    selected = (choices or {}).get(str(index))
+                    row = next(r for r in parsed["Basic UDI-DI"] if r["Basic UDI-DI Code"] == change["basic"])
+                    row[change["field"]] = selected
+                    change = dict(change, selected=selected)
+                self.repository.record_review("import", change["basic"], change, workbook_path.name)
+            result = self._commit_import(workbook_path, parsed, meta, formats, warnings, errors)
+            for code in meta["skipped"]:
+                if self.repository.get_basic_by_code(code):
+                    self.repository.record_review("conflict", code, {
+                        "import_id": result["import_id"], "file": workbook_path.name,
+                        "issues": meta["conflicts"][code],
+                    }, workbook_path.name)
+            # Reimport is never evidence that the user reviewed a previous conflict.
+            for row in parsed["Basic UDI-DI"]:
+                code = row["Basic UDI-DI Code"]
+                if self.repository.review("conflict", code):
+                    result["validation"]["errors"].append(self._validation_error(
+                        row, "Basic UDI-DI", "Basic UDI-DI Code", code,
+                        f"{code} 原冲突仍在，请进入 Basic 详情单独核实 / Resolve prior conflict in Basic details"))
+            if result["validation"]["errors"]:
+                self.repository.update_import_validation(result["import_id"], result["validation"])
+            result["skipped"] = meta["skipped"]
+            return result
 
+    def _commit_import(self, workbook_path, parsed, import_meta, format_warnings, migration_warnings, identifier_errors):
         summary = self._summary(parsed)
         if not any(summary.values()):
             validation = {
@@ -163,7 +202,7 @@ class WorkbookImporter:
         for row in parsed.get("Package Information", []):
             package_map[row.get("UDI-DI Code", "")].append(row)
         for row in parsed.get("CMR Substances", []):
-            cmr_map[row.get("Basic UDI-DI Code", "")].append(row)
+            cmr_map[row.get("UDI-DI Code", "")].append(row)
         for row in parsed.get("Device Certificates", []):
             cert_map[row.get("Basic UDI-DI Code", "")].append(row)
         for row in parsed.get("Clinical Sizes", []):
@@ -185,29 +224,33 @@ class WorkbookImporter:
 
         for row in parsed.get("Basic UDI-DI", []):
             basic_code = row.get("Basic UDI-DI Code", "")
+            existing = self.repository.get_basic_by_code(basic_code) or {}
             change = self.repository.upsert_basic(
                 import_id=import_id,
                 row_number=row.get("_row_number", 0),
                 payload=self._clean_row(row),
-                cmr_rows=[self._clean_row(item) for item in cmr_map.get(basic_code, [])],
-                cert_rows=[self._clean_row(item) for item in cert_map.get(basic_code, [])],
+                cmr_rows=existing.get("cmr_rows", []),
+                cert_rows=[self._clean_row(item) for item in cert_map.get(basic_code, [])] or existing.get("cert_rows", []),
                 version=import_meta["basic_versions"].get(basic_code, ""),
             )
             if change:
                 changes.append(change)
         for row in parsed.get("UDI-DI", []):
             code = row.get("UDI-DI Code", "")
+            existing = self.repository.get_udi_by_code(code) or {}
             change = self.repository.upsert_udi(
                 import_id=import_id,
                 row_number=row.get("_row_number", 0),
                 payload=self._clean_row(row),
-                market_rows=[self._clean_row(item) for item in market_map.get(code, [])],
-                warning_rows=[self._clean_row(item) for item in warning_map.get(code, [])],
-                storage_rows=[self._clean_row(item) for item in storage_map.get(code, [])],
-                package_rows=[self._clean_row(item) for item in package_map.get(code, [])],
-                trade_name_rows=self._trade_name_rows_for_udi(row, trade_name_map.get(code, [])),
-                clinical_size_rows=[self._clean_row(item) for item in clinical_size_map.get(code, [])],
-                annex_xvi_rows=[self._clean_row(item) for item in annex_xvi_map.get(code, [])],
+                market_rows=[self._clean_row(item) for item in market_map.get(code, [])] or existing.get("market_rows", []),
+                warning_rows=[self._clean_row(item) for item in warning_map.get(code, [])] or existing.get("warning_rows", []),
+                storage_rows=[self._clean_row(item) for item in storage_map.get(code, [])] or existing.get("storage_rows", []),
+                package_rows=[self._clean_row(item) for item in package_map.get(code, [])] or existing.get("package_rows", []),
+                trade_name_rows=self._trade_name_rows_for_udi(
+                    row, trade_name_map.get(code) or existing.get("trade_name_rows", [])),
+                substance_rows=[self._clean_row(item) for item in cmr_map.get(code, [])] or None,
+                clinical_size_rows=[self._clean_row(item) for item in clinical_size_map.get(code, [])] or existing.get("clinical_size_rows", []),
+                annex_xvi_rows=[self._clean_row(item) for item in annex_xvi_map.get(code, [])] or existing.get("annex_xvi_rows", []),
                 version=import_meta["udi_versions"].get(code, ""),
             )
             if change:
@@ -226,6 +269,8 @@ class WorkbookImporter:
                 workbook_path,
                 import_meta["normalization_updates"],
             )
+            if not normalized and import_meta.get("legacy_results"):
+                raise ValueError("无法生成 Legacy 回填副本，已回滚 / Unable to produce normalized workbook")
 
         return {
             "import_id": import_id,
@@ -246,6 +291,7 @@ class WorkbookImporter:
             "legacy_results": [],
             "normalization_updates": {},
             "normalization_blocked": False,
+            "references": [], "classification_origins": {},
         }
         format_warnings = []
         migration_warnings = self._template_version_warnings(wb)
@@ -279,6 +325,12 @@ class WorkbookImporter:
             if sheet_name not in wb.sheetnames:
                 continue
             rows = self._parse_related_sheet(wb[sheet_name], spec["columns"], format_warnings, migration_warnings)
+            for row in rows:
+                row["_sheet_name"] = sheet_name
+                mapped = local_record_map.get(str(row.get("Local Record ID") or "").strip())
+                import_meta["references"].append((spec["target"], dict(row), mapped))
+                if mapped and spec["target"] == "CMR Substances" and not row.get("UDI-DI Code"):
+                    row["UDI-DI Code"] = mapped["udi_code"]
             self._resolve_related_local_ids(
                 sheet_name,
                 spec["target"],
@@ -290,43 +342,6 @@ class WorkbookImporter:
             parsed[spec["target"]].extend(rows)
 
         return parsed, import_meta, format_warnings, migration_warnings, identifier_errors
-
-    def _check_basic_classifications(self, parsed, import_meta, *, review):
-        changes = []
-        for basic in parsed["Basic UDI-DI"]:
-            code = basic["Basic UDI-DI Code"]
-            conflicts = []
-            for field, origins in import_meta["classification_origins"][code].items():
-                if len(origins) > 1:
-                    conflicts.append(f"{field}: " + ", ".join(f"{v} ({loc})" for v, loc in origins.items()))
-            existing = self.repository.get_basic_by_code(code) if self.repository else None
-            stored = existing["payload"] if existing else {}
-            previous = stored.get(ENTITY_FIELD)
-            current = basic.get(ENTITY_FIELD)
-            if not current:
-                if previous:
-                    basic[ENTITY_FIELD] = previous
-                if stored.get(CONFLICT_FIELD):
-                    basic[CONFLICT_FIELD] = stored[CONFLICT_FIELD]
-                    import_meta["normalization_blocked"] = True
-            if previous and current and previous != current:
-                if review and not conflicts:
-                    try:
-                        registration_profile(basic)
-                    except ValueError as exc:
-                        conflicts.append(str(exc))
-                    else:
-                        changes.append({"basic": code, "previous": previous, "current": current,
-                                        "location": import_meta["classification_origins"][code][ENTITY_FIELD][current]})
-                        continue
-                conflicts.append(f"{ENTITY_FIELD}: 产品库 {previous}, Excel {current}")
-            if conflicts:
-                basic[CONFLICT_FIELD] = "分类冲突，请在 Basic 详情核对并确认。 " + " / ".join(conflicts)
-                # Retain an earlier explicit decision for conflict detection on retry.
-                # The conflict marker always blocks XML, and the editor requires a fresh choice.
-                basic[ENTITY_FIELD] = previous or ""
-                import_meta["normalization_blocked"] = True
-        return changes
 
     def _filter_duplicate_legacy_results(self, parsed: dict, import_meta: dict, local_record_map: dict, errors: list[dict]):
         origins = defaultdict(list)
@@ -652,6 +667,15 @@ class WorkbookImporter:
                 self._collect_format_risks(ws, row_idx, headers.index(header) + 1, item["field"], value, format_warnings)
                 if item.get("validation") in {"special_device_mdr", "special_device_ivdr"}:
                     value = self._enum_code(value)
+                if item.get("validation") == "boolean" and value not in (None, ""):
+                    try:
+                        value = str(boolean(value)).upper()
+                    except ValueError:
+                        pass  # Keep the invalid token so validation can identify the original cell.
+                if item["field"] in {"Basic UDI-DI Code", "UDI-DI Code"}:
+                    value = str(value).strip()
+                if item["field"] in {"Issuing Entity", "UDI-DI Issuing Entity"}:
+                    value = {"9999":"GS1", "9998":"HIBCC", "9997":"ICCBBA"}.get(str(value), value)
                 if item["entity"] == "basic":
                     basic_payload[item["field"]] = value
                 elif item["entity"] == "udi":
@@ -669,6 +693,9 @@ class WorkbookImporter:
                 basic_payload["Local Record ID"] = local_record_id
                 udi_payload["Local Record ID"] = local_record_id
 
+            key = (basic_payload.get("Basic UDI-DI Code"), udi_payload.get("UDI-DI Code"))
+            rejected = import_meta.setdefault("rejected", [])
+            rejected.append(key)
             if ws.title in IMPORT_ENTRY_SHEETS:
                 legislation = str(basic_payload.get("Applicable Legislation") or "").strip().upper()
                 allowed = set(IMPORT_ENTRY_SHEETS[ws.title].get("legislations") or [])
@@ -802,14 +829,16 @@ class WorkbookImporter:
                     "udi_code": udi_code,
                 }
 
+            rejected.pop()
             if self._should_create_basic(basic_payload, basic_version):
                 basic_payload["_row_number"] = row_idx
                 basic_payload["_sheet_name"] = ws.title
                 origins = import_meta.setdefault("classification_origins", {}).setdefault(basic_code, {})
-                for field in (ENTITY_FIELD, "Device Type", "Applicable Legislation", "Manufacturer SRN"):
-                    value = basic_payload.get(field)
-                    if value:
-                        origins.setdefault(field, {}).setdefault(value, f"{ws.title}!{row_idx}")
+                for field, value in {**basic_payload, "Basic Current Version": basic_version}.items():
+                    if field.startswith("_") or field in {"Local Record ID", "Basic UDI-DI Code"}:
+                        continue
+                    if value not in ("", None):
+                        origins.setdefault(field, {}).setdefault(str(value), f"{ws.title}!{row_idx}")
                 if basic_code not in basic_index:
                     basic_index[basic_code] = basic_payload
                     parsed["Basic UDI-DI"].append(basic_payload)
@@ -821,6 +850,7 @@ class WorkbookImporter:
             if udi_code:
                 udi_payload["_row_number"] = row_idx
                 udi_payload["_sheet_name"] = ws.title
+                udi_payload["_version"] = udi_version
                 parsed["UDI-DI"].append(udi_payload)
                 if udi_version:
                     import_meta["udi_versions"][udi_code] = udi_version
@@ -1206,6 +1236,23 @@ class WorkbookImporter:
             return tuple(text.split(" - ", 1))  # type: ignore[return-value]
         return text, ""
 
+    def _invalid_details(self, parsed):
+        locators = {}
+        for name, spec in RELATED_SHEETS.items():
+            target = spec["target"]
+            for row in parsed[target]:
+                for alias in (name, target):
+                    locators[alias, row["_row_number"]] = row
+        if not locators:
+            return
+        validator = DataValidator(parsed)
+        for row in parsed["Market Information"]:
+            validator._validate_date_format(row, "Market Information")
+        for error in self._validate_related_rules(parsed) + [e.to_dict() for e in validator.errors]:
+            row = locators.get((error["sheet"], error["row"]))
+            if row:
+                yield row, error
+
     def _validate_related_rules(self, parsed: dict) -> list[dict]:
         errors = []
         udi_codes = {row.get("UDI-DI Code", "") for row in parsed.get("UDI-DI", [])}
@@ -1238,28 +1285,25 @@ class WorkbookImporter:
 
         for row in parsed.get("Critical Warnings", []):
             code = str(row.get("Warning Type", "")).strip()
-            comment = str(row.get("Comment", "")).strip()
-            language = str(row.get("Language", "")).strip().upper()
             if not code:
                 errors.append(self._validation_error(row, "Critical Warnings", "Warning Type", "", "Critical Warnings 行缺少 Warning Type。"))
             elif code not in warning_codes:
                 errors.append(self._validation_error(row, "Critical Warnings", "Warning Type", code, "Warning Type 不在官方 CriticalWarningEnum 中。"))
-            if code == "CW999" and not comment:
-                errors.append(self._validation_error(row, "Critical Warnings", "Comment", "", "CW999 - OTHER 必须填写 Comment。"))
-            if code == "CW999" and language in {"", "ANY"}:
-                errors.append(self._validation_error(row, "Critical Warnings", "Language", language, "CW999 - OTHER 必须选择具体语言，不能为 ANY。"))
         for row in parsed.get("Storage Conditions", []):
             code = str(row.get("Storage Condition Type", "")).strip()
-            description = str(row.get("Description", "")).strip()
-            language = str(row.get("Language", "")).strip().upper()
             if not code:
                 errors.append(self._validation_error(row, "Storage Conditions", "Storage Condition Type", "", "Storage Conditions 行缺少 Storage Condition Type。"))
             elif code not in storage_codes:
                 errors.append(self._validation_error(row, "Storage Conditions", "Storage Condition Type", code, "Storage Condition Type 不在官方 StorageHandlingConditionEnum 中。"))
-            if code == "SHC099" and not description:
-                errors.append(self._validation_error(row, "Storage Conditions", "Description", "", "SHC099 - OTHER 必须填写 Description。"))
-            if code == "SHC099" and language in {"", "ANY"}:
-                errors.append(self._validation_error(row, "Storage Conditions", "Language", language, "SHC099 - OTHER 必须选择具体语言，不能为 ANY。"))
+        for sheet, field, other, text in (
+                ("Critical Warnings", "Warning Type", "CW999", "Comment"),
+                ("Storage Conditions", "Storage Condition Type", "SHC099", "Description")):
+            for row, message in rules.other_comment_errors(parsed.get(sheet, []), field, other, text, multiple_udis=True):
+                errors.append(self._validation_error(row, sheet, "Language", row.get("Language"), message))
+        for row in parsed.get("Package Information", []):
+            for field in ("Package Issuing Entity", "Contains DI Issuing Entity"):
+                if row.get(field) and row[field] not in ENUM_SOURCES["issuing_entity"]:
+                    errors.append(self._validation_error(row, "Package Info", field, row[field], "发码机构无效 / Invalid issuer"))
         self._validate_market_rules(parsed, errors)
         self._validate_package_rules(parsed, errors, udi_codes)
         self._validate_substance_rules(parsed, errors, basic_codes, substance_codes)
@@ -1302,7 +1346,9 @@ class WorkbookImporter:
         basic_codes: set[str],
         substance_codes: set[str],
     ):
+        by_udi = defaultdict(list)
         for row in parsed.get("CMR Substances", []):
+            by_udi[row.get("UDI-DI Code")].append(row)
             basic_code = str(row.get("Basic UDI-DI Code", "")).strip()
             substance_type = str(self._enum_code(row.get("Substance Type")) or "").strip()
             if not basic_code:
@@ -1313,6 +1359,10 @@ class WorkbookImporter:
                 errors.append(self._validation_error(row, "CMR Substances", "Substance Type", "", "CMR Substances 行必须选择 Substance Type。"))
             elif substance_type not in substance_codes:
                 errors.append(self._validation_error(row, "CMR Substances", "Substance Type", substance_type, "Substance Type 不在本工具当前支持的安全输出类型中。"))
+
+        for uid, rows in by_udi.items():
+            for row, message in rules.substance_content_errors(rows, self._normal_substance_type):
+                errors.append(self._validation_error(row, "CMR Substances", "Substance Name", uid, message))
 
     def _validate_clinical_size_rules(
         self,
@@ -1386,7 +1436,7 @@ class WorkbookImporter:
             basic_code = str(row.get("Basic UDI-DI Code", "")).strip()
             certificate_type = str(row.get("Certificate Type", "")).strip()
             nb_actor = str(row.get("Notified Body ID", "")).strip()
-            expiry = str(row.get("Expiry Date", "")).strip()
+            expiry = row.get("Expiry Date")
             if not basic_code:
                 errors.append(self._validation_error(row, "Device Certificates", "Basic UDI-DI Code", "", "Device Certificates 行缺少 Basic UDI-DI Code。"))
             elif basic_code not in basic_codes:
@@ -1399,8 +1449,8 @@ class WorkbookImporter:
                 errors.append(self._validation_error(row, "Device Certificates", "Notified Body ID", "", "Device Certificates 行缺少 Notified Body ID。"))
             elif not self._valid_nb_actor_code(nb_actor):
                 errors.append(self._validation_error(row, "Device Certificates", "Notified Body ID", nb_actor, "Notified Body ID / NANDO ID 必须为 4 位数字，例如 0483。"))
-            if expiry and not re.match(r"^\d{4}-\d{2}-\d{2}$", expiry):
-                errors.append(self._validation_error(row, "Device Certificates", "Expiry Date", expiry, "Expiry Date 必须使用 YYYY-MM-DD 格式。"))
+            if not rules.valid_certificate_expiry(expiry):
+                errors.append(self._validation_error(row, "Device Certificates", "Expiry Date", expiry, "Expiry Date 必须为有效日期 / Enter a valid date (YYYY-MM-DD)."))
 
     def _valid_nb_actor_code(self, value) -> bool:
         return bool(re.fullmatch(r"\d{4}", str(value or "").strip()))
@@ -1411,17 +1461,30 @@ class WorkbookImporter:
         for row in parsed.get("Market Information", []):
             udi_code = str(row.get("UDI-DI Code", "")).strip()
             market_rows_by_udi[udi_code].append(row)
+            country = rules.market_country(row.get("Country Code"))
+            if country not in ENUM_SOURCES["country_code"]:
+                errors.append(self._validation_error(row, "Market Info", "Country Code", country, "市场国家无效 / Invalid country"))
+            row["Country Code"] = country
+            for key in ("Originally Placed on Market", "Placed on Market"):
+                if (key == "Originally Placed on Market" or row.get(key) not in ("", None)) and not self._valid_bool_token(row.get(key)):
+                    errors.append(self._validation_error(row, "Market Info", key, row.get(key), "请填写 TRUE/FALSE / Invalid boolean"))
 
         pr_basics = {row["Basic UDI-DI Code"] for row in parsed.get("Basic UDI-DI", [])
                      if row.get(ENTITY_FIELD) == "PR/SPP"}
         for udi_code, udi_row in udi_rows.items():
             if udi_row.get("Parent Basic UDI-DI") in pr_basics:
                 continue
-            if str(udi_row.get("Device Status", "")).strip() != "On the EU market":
-                continue
             rows = market_rows_by_udi.get(udi_code, [])
+            if not rows and str(udi_row.get("Device Status", "")).strip() != "On the EU market":
+                continue
+            seen = set()
+            for row in rows:
+                country = row.get("Country Code")
+                if country in seen:
+                    errors.append(self._validation_error(row, "Market Info", "Country Code", country, "重复市场 / Duplicate market"))
+                seen.add(country)
             if not rows:
-                errors.append(self._validation_error(udi_row, "Market Info", "UDI-DI Code", udi_code, "On the EU market 的 UDI-DI 必须填写 Market Info。"))
+                errors.append(self._validation_error(udi_row, "UDI-DI", "UDI-DI Code", udi_code, "On the EU market 的 UDI-DI 必须填写 Market Info。"))
                 continue
             first_rows = [row for row in rows if self._is_true(row.get("Originally Placed on Market"))]
             if len(first_rows) != 1:
@@ -1435,9 +1498,10 @@ class WorkbookImporter:
                 ))
 
     def _is_true(self, value) -> bool:
-        if isinstance(value, bool):
-            return value
-        return str(value).strip().upper() in {"TRUE", "YES", "Y", "1"}
+        try:
+            return boolean(value) is True
+        except ValueError:
+            return False
 
     def _valid_language_token(self, value, valid_values: set[str]) -> bool:
         text = str(value or "").strip()

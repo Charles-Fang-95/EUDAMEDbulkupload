@@ -7,6 +7,7 @@ or uncertain mappings as needs_design instead of inventing XML paths.
 
 from __future__ import annotations
 
+import hashlib
 import argparse
 import re
 import sys
@@ -36,7 +37,11 @@ TARGET_SHEETS = [
     "DD AR related",
 ]
 
-DATA_DICTIONARY_PATH = ROOT_DIR / "official_docs" / "UDI_Devices_data_dictionary.xlsx"
+DATA_DICTIONARY_PATH = ROOT_DIR / "official_docs" / "UDI_Devices_data_dictionary_2.36.0.xlsx"
+VERSIONS = {
+    "a394d61fd7f7e079e3db183e1ddf4aabc08d3f975158b71bc2c3f7cff4179dbc": "2.36.0",
+    "5a9fb37b618c173e2b097c1ac4d78213a33b9d1f74cae3d47bad1190ac3d7bb0": "2.25.0",
+}
 DEFAULT_OUTPUT = ROOT_DIR / "docs" / "DATA_DICTIONARY_FIELD_AUDIT.md"
 
 FIELD_ID_MAPPINGS = {
@@ -128,261 +133,6 @@ for _sheet_name in ("DD UDI-DI", "DD Legacy Devices", "DD UDI-DI_SPP"):
         ),
     }
 
-MANUAL_MAPPINGS = {
-    "applicable regulation": {
-        "template": "Basic - Applicable Legislation*",
-        "status": "implemented",
-        "xml_path": "payload profile / applicableLegislation",
-        "notes": "Template uses the label Applicable Legislation.",
-    },
-    "device name": {
-        "template": "Basic - Device Name*",
-        "status": "implemented",
-        "xml_path": "deviceName",
-        "notes": "Template field is Basic - Device Name* / internal field Device Name/Model.",
-    },
-    "authorised representative": {
-        "template": "Basic - Authorised Representative SRN",
-        "status": "implemented",
-        "xml_path": "basicudi:ARActorCode",
-        "notes": "Template stores SRN only.",
-    },
-    "companion diagnostic": {
-        "template": "Basic - Companion Diagnostic (IVDR)",
-        "status": "implemented",
-        "xml_path": "commondi:companionDiagnostics",
-        "notes": "IVDR field.",
-    },
-    "near patient testing": {
-        "template": "Basic - Near Patient Testing (IVDR)",
-        "status": "implemented",
-        "xml_path": "commondi:nearPatientTesting",
-        "notes": "IVDR field.",
-    },
-    "patient self testing": {
-        "template": "Basic - Self-Testing (IVDR)",
-        "status": "implemented",
-        "xml_path": "commondi:selfTesting",
-        "notes": "IVDR field.",
-    },
-    "professional testing": {
-        "template": "Basic - Professional Testing (IVDR)",
-        "status": "implemented",
-        "xml_path": "commondi:professionalTesting",
-        "notes": "IVDR field.",
-    },
-    "reusable surgical instruments": {
-        "template": "Basic - Reusable Surgical Instrument",
-        "status": "implemented",
-        "xml_path": "commondi:reusable",
-        "notes": "Template uses singular wording.",
-    },
-    "instrument": {
-        "template": "Basic - Instrument (IVDR)",
-        "status": "implemented",
-        "xml_path": "commondi:instrument",
-        "notes": "IVDR field.",
-    },
-    "microbial origin": {
-        "template": "Basic - Microbial Origin (IVDR)",
-        "status": "implemented",
-        "xml_path": "commondi:microbialSubstances",
-        "notes": "IVDR field.",
-    },
-    "presence of cells or substances of microbial origin": {
-        "template": "Basic - Microbial Origin (IVDR)",
-        "status": "implemented",
-        "xml_path": "commondi:microbialSubstances",
-        "notes": "IVDR field.",
-    },
-    "suture": {
-        "template": "Basic - Is Suture/Staple/Filling/Brace (IIb Implant)",
-        "status": "implemented",
-        "xml_path": "basicudi:IIb_implantable_exceptions",
-        "notes": "Conditional MDR/MDD field; current template uses TRUE/FALSE dropdown.",
-    },
-    "special device type": {
-        "template": "Basic - Special Device Type",
-        "status": "implemented",
-        "xml_path": "basicudi:specialDevice",
-        "notes": "Current template uses official MDRSpecialDeviceTypeEnum / IVDRSpecialDeviceTypeEnum dropdowns by sheet.",
-    },
-    "category of cmr": {
-        "template": "CMR Substances / Substance Type",
-        "status": "implemented",
-        "xml_path": "udidi:substances/udidi:substance/udidi:type",
-        "notes": "Current template restricts Substance Type to the 5 exporter-supported substance categories.",
-    },
-    "name of substance": {
-        "template": "CMR Substances / Substance Name",
-        "status": "implemented",
-        "xml_path": "udidi:substances/udidi:substance/udidi:names",
-        "notes": "Stored in CMR Substances sheet.",
-    },
-    "cas": {
-        "template": "CMR Substances / CAS Code",
-        "status": "implemented",
-        "xml_path": "udidi:substances/udidi:substance/udidi:CASCode",
-        "notes": "Stored in CMR Substances sheet; exported only for CMR and Endocrine substance types.",
-    },
-    "ec": {
-        "template": "CMR Substances / EC Code",
-        "status": "implemented",
-        "xml_path": "udidi:substances/udidi:substance/udidi:ECCode",
-        "notes": "Stored in CMR Substances sheet; exported only for CMR and Endocrine substance types.",
-    },
-    "list of cmr substances": {
-        "template": "CMR Substances sheet",
-        "status": "implemented",
-        "xml_path": "udidi:substances",
-        "notes": "CMR / endocrine / medicinal / human product substance rows are stored at Basic level and emitted on related UDI-DI XML.",
-    },
-    "administer and/or remove medicinal product": {
-        "template": "Basic - Administer Medicine",
-        "status": "implemented",
-        "xml_path": "commondi:administeringMedicine",
-        "notes": "Template label is Administer Medicine.",
-    },
-    "eifu": {
-        "template": "UDI - eIFU URL",
-        "status": "collected_not_exported",
-        "xml_path": "",
-        "notes": "Template collects eIFU URL, but exporter does not output it yet. Official XML path requires design confirmation.",
-    },
-    "instructions for use": {
-        "template": "UDI - eIFU URL",
-        "status": "collected_not_exported",
-        "xml_path": "",
-        "notes": "Potential eIFU/IFU field. Collected in template, not exported until official mapping is reviewed.",
-    },
-    "public email": {
-        "template": "UDI - Public Email",
-        "status": "collected_not_exported",
-        "xml_path": "",
-        "notes": "Public Website is exported; Public Email is collected but not exported.",
-    },
-    "email": {
-        "template": "UDI - Public Email",
-        "status": "collected_not_exported",
-        "xml_path": "",
-        "notes": "Email-related UDI field requires mapping review before XML output.",
-    },
-    "certificate status": {
-        "template": "",
-        "status": "not_in_template",
-        "xml_path": "",
-        "notes": "Device certificate link output does not include certificate status.",
-    },
-    "decision date": {
-        "template": "",
-        "status": "not_in_template",
-        "xml_path": "",
-        "notes": "Certificate decision metadata is not part of current deviceCertificateLinks output.",
-    },
-    "issue date": {
-        "template": "",
-        "status": "not_in_template",
-        "xml_path": "",
-        "notes": "Issue date is not part of current deviceCertificateLinks output.",
-    },
-    "starting validity date": {
-        "template": "",
-        "status": "not_in_template",
-        "xml_path": "",
-        "notes": "Starting validity date is not part of current deviceCertificateLinks output.",
-    },
-    "notified body": {
-        "template": "Device Certificates / Notified Body ID",
-        "status": "implemented",
-        "xml_path": "basicudi:deviceCertificateLinks/links:deviceCertificateLink/links:NBActorCode",
-        "notes": "Stored as Notified Body ID / NBActorCode.",
-    },
-    "expiry date": {
-        "template": "Device Certificates / Expiry Date",
-        "status": "implemented",
-        "xml_path": "basicudi:deviceCertificateLinks/links:deviceCertificateLink/links:expiryDate",
-        "notes": "Optional for regulation devices; often required for legacy directive certificates.",
-    },
-    "revision number": {
-        "template": "Device Certificates / Revision Number",
-        "status": "implemented",
-        "xml_path": "basicudi:deviceCertificateLinks/links:deviceCertificateLink/links:certificateRevisionNumber",
-        "notes": "Optional revision number.",
-    },
-    "certificate": {
-        "template": "Device Certificates",
-        "status": "implemented",
-        "xml_path": "basicudi:deviceCertificateLinks/links:deviceCertificateLink",
-        "notes": "Structured certificate rows are exported as deviceCertificateLinks. PR/SPP certificate handling remains out of scope.",
-    },
-    "is it a kit": {
-        "template": "Basic - Is it a Kit",
-        "status": "implemented",
-        "xml_path": "commondi:kit",
-        "notes": "Unified template field. Exported for IVDR/IVDD paths where current XSD provides commondi:kit; MDR/MDD are not forced into XML without a safe schema location.",
-    },
-    "kit": {
-        "template": "Basic - Is it a Kit",
-        "status": "implemented",
-        "xml_path": "commondi:kit",
-        "notes": "Old Basic - Kit (IVDR) is migrated into the unified Is it a Kit field.",
-    },
-    "presence of medicinal substance": {
-        "template": "Basic - Presence of Medicinal Substance",
-        "status": "collected_not_exported",
-        "xml_path": "",
-        "notes": "Collected separately, but current exporter outputs Basic - Medicinal Product Device to medicinalProductCheck.",
-    },
-    "medicinal product": {
-        "template": "Basic - Medicinal Product Device",
-        "status": "implemented",
-        "xml_path": "basicudi:medicinalProductCheck",
-        "notes": "Current exporter maps Medicinal Product Device to medicinalProductCheck.",
-    },
-    "clinical size": {
-        "template": "Clinical Sizes sheet",
-        "status": "implemented",
-        "xml_path": "udidi:clinicalSizes/commondi:clinicalSize",
-        "notes": "Structured Clinical Sizes sheet is exported for MDR UDI-DI only; other profiles are warned and ignored.",
-    },
-    "product designer": {
-        "template": "UDI - Product Designer SRN / UDI - Product Designer ID",
-        "status": "explicitly_out_of_scope",
-        "xml_path": "",
-        "notes": "Product original manufacturer/designer update service is not implemented.",
-    },
-    "purpose other than medical": {
-        "template": "Annex XVI Purposes sheet",
-        "status": "implemented",
-        "xml_path": "udidi:annexXVINonMedicalDeviceTypes/udidi:nmdType",
-        "notes": "Annex XVI non-medical device types are collected as 0..n rows and exported for MDR UDI-DI only.",
-    },
-    "measure unit description": {
-        "template": "Clinical Sizes / Measure Unit Description",
-        "status": "implemented",
-        "xml_path": "udidi:clinicalSizes/commondi:clinicalSize/commondi:measureUnitDescription",
-        "notes": "Required when Clinical Size Measure Unit is MU999 - OTHER.",
-    },
-}
-
-XML_PATH_OVERRIDES = {
-    "Basic UDI-DI Code": "basicudi:basicUDIIdentifier/basicUDIIdentifier",
-    "Issuing Entity": "basicudi:basicUDIIdentifier/issuingEntity",
-    "Manufacturer SRN": "manufacturerActorCode",
-    "Risk Class": "riskClass",
-    "Applicable Legislation": "payload entity selection",
-    "Device Name/Model": "deviceName",
-    "EMDN Code": "nomenclatureCode",
-    "UDI-DI Code": "udidi:udiIdentifier/diCode",
-    "UDI-DI Issuing Entity": "udidi:udiIdentifier/issuingEntity",
-    "Device Status": "deviceStatus",
-    "Reference Number": "referenceNumber",
-    "Trade Name": "tradeNames",
-    "Public Website": "udidi:website",
-    "Additional Description": "additionalDescription",
-}
-
-
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--dictionary", default=str(DATA_DICTIONARY_PATH))
@@ -392,7 +142,7 @@ def main() -> int:
     rows = read_dictionary(Path(args.dictionary))
     template_index = build_template_index()
     storage_fields = set(BASIC_FIELDS) | set(UDI_FIELDS)
-    exporter_text = (ROOT_DIR / "local_beta" / "exporter.py").read_text(encoding="utf-8", errors="ignore")
+    exporter_text = ""  # Retain the historical function signature for offline audit callers.
 
     audited = [
         audit_row(row, template_index, storage_fields, exporter_text)
@@ -404,15 +154,20 @@ def main() -> int:
 
 
 def read_dictionary(path: Path) -> list[dict]:
+    version = VERSIONS.get(hashlib.sha256(path.read_bytes()).hexdigest())
+    if not version:
+        raise ValueError("Unknown dictionary checksum. Review layout before auditing.")
     wb = load_workbook(path, data_only=True, read_only=True)
     out: list[dict] = []
-    for sheet_name in TARGET_SHEETS:
-        if sheet_name not in wb.sheetnames:
-            continue
+    sheets = TARGET_SHEETS + (["DD SSCP", "DD EMDN"] if version == "2.36.0" else [])
+    for sheet_name in sheets:
         ws = wb[sheet_name]
-        headers = [clean(cell.value) for cell in ws[3]]
-        header_map = {header: idx for idx, header in enumerate(headers) if header}
-        for row in ws.iter_rows(min_row=4, values_only=True):
+        header = 2 if sheet_name == "DD EMDN" else 3
+        headers = [clean(cell.value) for cell in ws[header]]
+        header_map = {key: idx for idx, key in enumerate(headers) if key}
+        if not {"Field ID", "Field Label"}.issubset(header_map):
+            raise ValueError(f"Unexpected columns in {sheet_name}")
+        for index, row in enumerate(ws.iter_rows(min_row=header+1, values_only=True), header+1):
             field_id = value_at(row, header_map, "Field ID")
             label = value_at(row, header_map, "Field Label")
             field_name = value_at(row, header_map, "Field Name")
@@ -420,7 +175,7 @@ def read_dictionary(path: Path) -> list[dict]:
                 continue
             out.append(
                 {
-                    "sheet": sheet_name,
+                    "sheet": sheet_name, "row": index, "dictionary": version,
                     "field_id": field_id,
                     "label": label or field_name,
                     "field_name": field_name,
@@ -428,6 +183,10 @@ def read_dictionary(path: Path) -> list[dict]:
                     "description": value_at(row, header_map, "Field Description / Notes"),
                 }
             )
+    wb.close()
+    dimensions = len(out), len({(r["sheet"], r["field_id"]) for r in out})
+    if dimensions != ((313, 292) if version == "2.36.0" else (293, 272)):
+        raise ValueError(f"Unexpected dictionary dimensions {dimensions}")
     return out
 
 
@@ -446,130 +205,198 @@ def build_template_index() -> dict:
 
 
 def audit_row(row: dict, template_index: dict, storage_fields: set[str], exporter_text: str) -> dict:
+    key = row["sheet"], row["field_id"]
+    identified = {
+        ("DD BASIC UDI", "FLD-UDID-155"): ("Human Blood or Plasma Derivative", "basicudi:humanProductCheck", "MDR Device · 085"),
+        ("DD BASIC UDI", "FLD-UDID-158"): ("Medicinal Product Device", "basicudi:medicinalProductCheck", "MDR Device · 084"),
+        ("DD Legacy Devices", "humanProductCheck"): ("Human Blood or Plasma Derivative", "basicudi:humanProductCheck", "MDD/AIMDD · 085"),
+        ("DD Legacy Devices", "medicinalProductCheck"): ("Medicinal Product Device", "basicudi:medicinalProductCheck", "MDD/AIMDD · 084"),
+        ("DD Container Pack", "FLD-UDID-298"): ("Package Current Version", "udidi:packages/e:version", "PACKAGE_UDI.PUT only, current + 1"),
+    }
+    for sheet in ("DD UDI-DI", "DD Legacy Devices"):
+        identified[sheet, "FLD-UDID-246"] = ("Market Current Version", "marketinfo:marketInfos/e:version", "MARKET_INFO.PUT, current + 1")
+        identified[sheet, "FLD-UDID-354"] = ("Product Designer Email", "party:contactsDetails/address:contactDetail/address:eMail", "Manual organisation, public email only")
+        identified[sheet, "FLD-UDID-355"] = ("Product Designer Country / City / Post Code", "party:geographicAddress", "Manual organisation")
+    for sheet in ("DD BASIC UDI", "DD Legacy Devices"):
+        identified[sheet, "FLD-UDID-60"] = ("Certificate Type", "links:certificateType", "Basic certificate link")
+    for sheet in ("DD UDI-DI", "DD Legacy Devices", "DD UDI-DI_SPP"):
+        identified[sheet, "FLD-UDID-163"] = ("Reference Number", "udidi:referenceNumber", "Not the study number")
+    if key in identified:
+        template, xml, notes = identified[key]
+        return dict(row, template=template, importer_reads="Yes", storage_saves="Yes",
+                    exporter_outputs="Conditional", xml_path=xml, status="restricted", notes=notes)
+    if row["field_id"] in {"FLD-UDID-51", "UDIData.annexXVIApplicable"}:
+        return dict(row, template="", importer_reads="No", storage_saves="No", exporter_outputs="No",
+                    xml_path="", status="needs_design", notes="No dedicated study reference" if row["field_id"] == "FLD-UDID-51" else "Master flag not supported")
     field_id_mapping = FIELD_ID_MAPPINGS.get((row.get("sheet", ""), row.get("field_id", "")))
     if field_id_mapping:
         return {**row, **field_id_mapping}
-    label_text = " ".join([row.get("label", ""), row.get("field_name", "")]).lower()
-    full_text = " ".join([row.get("label", ""), row.get("field_name", ""), row.get("description", "")]).lower()
-    manual = manual_match(label_text, full_text)
-    if manual:
-        manual = context_adjusted_manual(row, manual)
-        template = manual.get("template", "")
-        importer_reads = bool(template)
-        storage_saves = storage_state(template, storage_fields)
-        exporter_outputs = manual["status"] == "implemented"
-        return {
-            **row,
-            "template": template,
-            "importer_reads": yes_no(importer_reads),
-            "storage_saves": storage_saves,
-            "exporter_outputs": yes_no(exporter_outputs),
-            "xml_path": manual.get("xml_path", ""),
-            "status": manual["status"],
-            "notes": manual.get("notes", ""),
-        }
-
-    col = find_template_column(row, template_index)
-    if not col:
-        return {
-            **row,
-            "template": "",
-            "importer_reads": "No",
-            "storage_saves": "No",
-            "exporter_outputs": "No",
-            "xml_path": "",
-            "status": "not_in_template",
-            "notes": "",
-        }
-
-    field = col.get("field", "")
-    exported = exporter_has_field(exporter_text, field)
-    explicitly_out = is_explicitly_out_of_scope(col)
-    if exported:
-        status = "implemented"
-    elif explicitly_out:
-        status = "explicitly_out_of_scope"
-    else:
-        status = "collected_not_exported"
-
-    return {
-        **row,
-        "template": col.get("header", ""),
-        "importer_reads": "Yes",
-        "storage_saves": storage_state(field, storage_fields),
-        "exporter_outputs": yes_no(exported),
-        "xml_path": XML_PATH_OVERRIDES.get(field, ""),
-        "status": status,
-        "notes": col.get("description", "") if status != "implemented" else "",
-    }
+    return classify_field(row)
 
 
-def manual_match(label_text: str, full_text: str) -> dict | None:
-    for needle, mapping in MANUAL_MAPPINGS.items():
-        # Broad terms like certificate/kit/medicinal often appear in occurrence notes for unrelated fields.
-        # Match those only against the official label/name, not the longer description.
-        haystack = full_text if needle in {"eifu", "instructions for use"} else label_text
-        if needle in haystack:
-            return mapping
-    return None
+# Keys belong to a specific DD entity. Values name source fields and XML nodes,
+# including derived values. Unknown identifiers never inherit a mapping by label.
+BASIC = {
+    "01": ("Issuing Entity", "basicudi:identifier/commondi:issuingEntityCode"),
+    "14": ("Basic UDI-DI Code", "basicudi:identifier/commondi:DICode"),
+    "10": ("Manufacturer SRN", "basicudi:MFActorCode"),
+    "12": ("Device Type", "basicudi:type"),
+    "356": ("Is it a Kit", "commondi:kit", "IVDR / IVDD only"),
+    "13": ("Special Device Type", "basicudi:specialDevice"),
+    "15": ("Authorised Representative SRN", "basicudi:ARActorCode"),
+    "16": ("Risk Class", "basicudi:riskClass"),
+    "18": ("Presence of Animal Tissues", "basicudi:animalTissuesCells"),
+    "34": ("Microbial Origin (IVDR)", "commondi:microbialSubstances"),
+    "23": ("Presence of Human Tissues", "basicudi:humanTissuesCells"),
+    "20": ("Device Model", "basicudi:model or basicudi:modelName/commondi:model"),
+    "22": ("Device Name/Model", "basicudi:modelName/commondi:name"),
+    "28": ("Active Device", "commondi:active"),
+    "29": ("Administer Medicine", "commondi:administeringMedicine"),
+    "30": ("Implantable", "commondi:implantable"),
+    "31": ("Measuring Function", "commondi:measuringFunction"),
+    "32": ("Reusable Surgical Instrument", "commondi:reusable"),
+    "33": ("Companion Diagnostic (IVDR)", "commondi:companionDiagnostics"),
+    "35": ("Near Patient Testing (IVDR)", "commondi:nearPatientTesting"),
+    "36": ("Self-Testing (IVDR)", "commondi:selfTesting"),
+    "262": ("Reagent", "commondi:reagent"),
+    "263": ("Professional Testing (IVDR)", "commondi:professionalTesting"),
+    "264": ("Instrument (IVDR)", "commondi:instrument"),
+    "265": ("Is Suture/Staple/Filling/Brace (IIb Implant)", "basicudi:IIb_implantable_exceptions", "MDR IIb implantable only"),
+    "39": ("Device Certificates", "basicudi:deviceCertificateLinks"),
+    "40": ("Basic - Current Version", "e:version", "Basic_UDI.PATCH current + 1"),
+    "61": ("Certificate Number", "links:certificateNumber"),
+    "62": ("Revision Number", "links:certificateRevisionNumber"),
+    "63": ("Notified Body ID", "links:NBActorCode"),
+    "64": ("Expiry Date", "links:expiryDate"),
+}
+SPP = {key: BASIC[key] for key in ("01", "14", "16", "20", "22", "40")}
+SPP.update({
+    "44": ("Manufacturer SRN", "basicudi:PRActorCode"),
+    "260": ("Additional Description / PR Medical Purpose Language", "basicudi:medicinalPurpose"),
+    "261": ("Device Type", "basicudi:type"),
+})
+CLINICAL = {
+    "146": ("Clinical Sizes", "udidi:clinicalSizes"),
+    "190": ("Clinical Size Type", "commondi:clinicalSizeType"),
+    "191": ("Precision", "commondi:clinicalSize/@xsi:type"),
+    "192": ("Maximum", "commondi:maximum"),
+    "193": ("Minimum", "commondi:minimum"),
+    "194": ("Text Value", "commondi:text"),
+    "195": ("Measure Unit", "commondi:valueUnit"),
+    "196": ("Value", "commondi:value"),
+    "358": ("Clinical Size Type Description", "commondi:clinicalSizeDescription"),
+    "359": ("Measure Unit Description", "commondi:measureUnitDescription"),
+}
+UDI = {
+    "178": ("UDI-DI Code", "udidi:identifier/commondi:DICode"),
+    "291": ("UDI-DI Issuing Entity", "udidi:identifier/commondi:issuingEntityCode"),
+    "136": ("Secondary UDI-DI Code", "udidi:secondaryIdentifier/commondi:DICode"),
+    "293": ("Secondary Issuing Entity", "udidi:secondaryIdentifier/commondi:issuingEntityCode"),
+    "135": ("Unit of Use DI Code", "udidi:unitOfUseIdentifier/commondi:DICode"),
+    "292": ("Unit of Use Issuing Entity", "udidi:unitOfUseIdentifier/commondi:issuingEntityCode"),
+    "138": ("DM DI Code / DM DI Same as UDI-DI", "udidi:directMarkingDI/commondi:DICode"),
+    "294": ("DM Issuing Entity / UDI-DI Issuing Entity", "udidi:directMarkingDI/commondi:issuingEntityCode"),
+    "145": ("Basic UDI-DI Code / Issuing Entity", "udidi:basicUDIIdentifier"),
+    "148": ("Production identifier flags", "udidi:productionIdentifier"),
+    "149": ("Nomenclature Code", "udidi:MDNCodes"),
+    "157": ("Max Number of Reuses", "udidi:numberOfReuses"),
+    "159": ("New Device (IVDR)", "udidi:newDevice"),
+    "164": ("Reprocessed Single Use Device", "udidi:reprocessed"),
+    "167": ("Single Use Device", "udidi:numberOfReuses", "Single use derives 0, no standalone flag"),
+    "169": ("Device Labelled as Sterile", "udidi:sterile"),
+    "170": ("Needs Sterilisation Before Use", "udidi:sterilization"),
+    "175": ("Additional Description / Description Language", "udidi:additionalDescription"),
+    "179": ("Trade Name Applicable", "udidi:tradeNames", "Gates names, no standalone flag"),
+    "176": ("Trade Names / Trade Name", "udidi:tradeNames"),
+    "130": ("Device Status", "udidi:status/commondi:code"),
+    "147": ("Non-Medical Device Type", "udidi:annexXVINonMedicalDeviceTypes", "MDR only"),
+    "312": ("Storage Conditions", "udidi:storageHandlingConditions"),
+    "144": ("Critical Warnings", "udidi:criticalWarnings"),
+    "139": ("Product Designer", "udidi:productDesignerActor", "Initial submission or dedicated update"),
+    "137": ("Originally Placed on Market", "marketinfo:originalPlacedOnTheMarket"),
+    "141": ("Market Info", "marketinfo:marketInfo"),
+    "309": ("Package Info", "udidi:packages", "Initial submission or dedicated update"),
+    "177": ("UDI - Current Version", "e:version", "UDI_DI.PATCH current + 1"),
+    "200": ("Substance Type", "udidi:substance/udidi:type"),
+    "316": ("Substance Type", "udidi:type"),
+    "211": ("Storage Condition Type", "commondi:storageHandlingConditionValue"),
+    "213": ("Description", "commondi:condition/commondi:comments"),
+    "212": ("Warning Type", "commondi:warningValue"),
+    "319": ("Comment", "commondi:warning/commondi:comments"),
+    "221": ("Product Designer SRN", "udidi:productDesignerActorCode"),
+    "222": ("Product Designer Organisation Name", "udidi:productDesignerOrganisation"),
+    "223": ("Original Manufacturer Current Version", "pda:productDesignerActor/e:version", "Dedicated update only, current + 1"),
+    "353": ("Product Designer Organisation Name", "udidi:organizationName", "Manual organisation, language ANY"),
+    "250": ("Start Date", "marketinfo:startDate"),
+    "251": ("End Date", "marketinfo:endDate"),
+    "252": ("Country Code", "marketinfo:country"),
+}
+for ids, source, node in [
+    (("140", "310", "311"), "CMR Substances", "substances"),
+    (("201", "313", "317"), "Substance Name", "names"),
+    (("202", "314"), "CAS Code", "CASCode"),
+    (("203", "315"), "EC Code", "ECCode"),
+]:
+    for field in ids:
+        UDI[field] = (source, "udidi:" + node, "MDR or eligible Legacy medicinal/blood rows only")
+PACKAGE = {
+    "297": ("Package Issuing Entity", "udidi:package/udidi:identifier/commondi:issuingEntityCode"),
+    "120": ("Package UDI-DI Code", "udidi:package/udidi:identifier/commondi:DICode"),
+    "121": ("Quantity per Package", "udidi:numberOfItems"),
+    "124": ("Contains DI Code", "udidi:child"),
+    "130": ("Device Status", "udidi:package/udidi:status/commondi:code", "Derived from parent device status"),
+}
+ENTITY_MAPPINGS = {
+    "DD BASIC UDI": {**BASIC, "11": ("Applicable Legislation", "xsi:type", "Selects Regulation device profile")},
+    "DD BASIC UDI_SPP": SPP,
+    "DD Container Pack": PACKAGE,
+    "DD Legacy Devices": {**BASIC, **UDI, "11": ("Applicable Legislation", "eudi:applicableLegislation")},
+    "DD UDI-DI": {**UDI, **CLINICAL},
+    "DD UDI-DI_SPP": {key: UDI[key] for key in (
+        "291", "178", "136", "293", "144", "312", "145", "148", "149", "169", "170", "175",
+        "176", "177", "130", "309", "211", "213", "212", "319")},
+}
 
 
-def context_adjusted_manual(row: dict, manual: dict) -> dict:
-    """Keep broad label-based mappings honest when the official sheet changes context."""
-    adjusted = dict(manual)
-    xml_path = adjusted.get("xml_path", "")
-    if "clinicalSizes" in xml_path and row.get("sheet") != "DD UDI-DI":
-        adjusted["status"] = "explicitly_out_of_scope"
-        adjusted["xml_path"] = ""
-        adjusted["notes"] = (
-            "Current exporter supports structured clinicalSizes only for MDR UDI-DI; "
-            "legacy / other profiles are warned and ignored."
-        )
-    return adjusted
+def classify_field(row):
+    sheet = row["sheet"]
+    code = row["field_id"].removeprefix("FLD-UDID-")
 
+    def omitted(status, reason, source=""):
+        collected = "Yes" if source else "No"
+        return dict(row, template=source, importer_reads=collected, storage_saves=collected,
+                    exporter_outputs="No", xml_path="", status=status, notes=reason)
 
-def find_template_column(row: dict, template_index: dict) -> dict | None:
-    for candidate in [row.get("label", ""), row.get("field_name", "")]:
-        norm = normalize(candidate)
-        if norm in template_index:
-            return template_index[norm]
-    text = normalize(" ".join([row.get("label", ""), row.get("field_name", "")]))
-    for norm, col in template_index.items():
-        if len(norm) > 5 and norm in text:
-            return col
-    return None
-
-
-def exporter_has_field(exporter_text: str, field: str) -> bool:
-    if not field:
-        return False
-    patterns = [
-        f'"{field}"',
-        f"'{field}'",
-    ]
-    return any(pattern in exporter_text for pattern in patterns)
-
-
-def is_explicitly_out_of_scope(col: dict) -> bool:
-    description = col.get("description", "")
-    return any(token in description for token in ["当前 XML 暂不输出", "当前不输出", "后续实现", "待审计", "未实现"])
-
-
-def storage_state(template: str, storage_fields: set[str]) -> str:
-    if not template:
-        return "No"
-    fields = [part.strip() for part in re.split(r"/|,|，", template)]
-    for item in fields:
-        item = item.replace("UDI - ", "").replace("Basic - ", "").replace("*", "").strip()
-        if item in storage_fields:
-            return "Yes"
-    if "sheet" in template.lower() or " / " in template:
-        return "JSON payload"
-    return "Payload"
-
-
-def yes_no(value: bool) -> str:
-    return "Yes" if value else "No"
+    if row.get("dictionary") == "2.36.0":
+        if sheet in {"DD SSCP", "DD AR related", "DD EMDN"}:
+            return omitted("explicitly_out_of_scope", "Separate service or reference catalogue, not a device submission field")
+        if sheet == "DD BASIC UDI" and code in {
+                "343", "360", "344", "345", "346", "347", "348", "349", "350", "357", "361"}:
+            return omitted("platform_managed", "CertificateLink, distinct from submitted DeviceCertificateInformation (60–63)")
+        if sheet in {"DD BASIC UDI", "DD Legacy Devices"}:
+            if code == "54":
+                return omitted("platform_managed", "EUDAMED-managed link version, not the Basic version")
+            if code in {"50", "300"}:
+                return omitted("not_in_template", "No clinical investigation collection")
+        if sheet == "DD Legacy Devices" and code in CLINICAL:
+            return omitted("collected_not_exported", "Legacy data retained locally. Clinical sizes output for MDR only",
+                           CLINICAL[code][0])
+        if sheet in {"DD UDI-DI", "DD Legacy Devices", "DD UDI-DI_SPP"}:
+            if code in {"122", "126", "127", "131", "256"}:
+                return omitted("not_in_template", "Device substatus, separate from device status and market dates")
+            if code in {"180", "181", "331"}:
+                return omitted("not_in_template", "No device relationship collection")
+            if code == "318":
+                return omitted("not_in_template", "No separate INN field")
+        mapping = ENTITY_MAPPINGS.get(sheet, {}).get(code)
+        if mapping:
+            template, xml, *notes = mapping
+            note = notes[0] if notes else "Conditional on profile, value and service"
+            return dict(row, template=template, importer_reads="Yes", storage_saves="Yes",
+                        exporter_outputs="Conditional", xml_path=xml, status="restricted", notes=note)
+    return dict(row, template="", importer_reads="Unverified", storage_saves="Unverified",
+                exporter_outputs="Unverified", xml_path="", status="unverified",
+                notes="No reviewed entity and ID match for this dictionary")
 
 
 def normalize(value: str) -> str:
@@ -595,9 +422,13 @@ def write_markdown(rows: list[dict], path: Path) -> None:
         "",
         "This report compares the official EUDAMED UDI Devices data dictionary with the current Excel template, importer/storage, and XML exporter.",
         "",
-        "Status meanings:",
+        f"Dictionary {rows[0]['dictionary']} · {len(rows)} rows · {len(set((r['sheet'], r['field_id']) for r in rows))} unique sheet/ID pairs.",
+        "Static inventory of source fields, controls and XML nodes. Conditional paths depend on profile and service. Legacy exclusions in the tool do not establish a legal prohibition. No platform acceptance or field coverage percentage is inferred.",
+        "- `restricted` indicates a conditional mapping. `unverified` means no explicit field-level evidence.",
+        "### Status definitions",
         "",
         "- `implemented`: collected and currently output to XML, or mapped by known exporter logic.",
+        "- `platform_managed`: linked or managed by EUDAMED and not an input for these services.",
         "- `collected_not_exported`: template/importer collects the field but exporter does not currently output it.",
         "- `not_in_template`: official field is not represented in the current template.",
         "- `explicitly_out_of_scope`: template deliberately marks the field as not currently output or tied to a later service.",
@@ -606,7 +437,7 @@ def write_markdown(rows: list[dict], path: Path) -> None:
         "## Summary",
         "",
     ]
-    for status in ["implemented", "collected_not_exported", "not_in_template", "explicitly_out_of_scope", "needs_design"]:
+    for status in ["restricted", "platform_managed", "unverified", "implemented", "collected_not_exported", "not_in_template", "explicitly_out_of_scope", "needs_design"]:
         lines.append(f"- `{status}`: {counts.get(status, 0)}")
     lines += [
         "",
@@ -616,9 +447,20 @@ def write_markdown(rows: list[dict], path: Path) -> None:
         "- `Device Certificates` is implemented for Basic UDI-DI `deviceCertificateLinks`; PR/SPP certificate handling remains out of scope.",
         "- `Clinical Sizes` and `Annex XVI Purposes` are implemented for MDR UDI-DI via structured detail sheets.",
         "- `Is it a Kit` is unified in the template and exported where the current XSD provides `commondi:kit` (IVDR/IVDD paths).",
-        "- `Product Designer` remains out of scope until the Update product original manufacturer service is designed.",
+        "- `Product Designer` supports manual organisations with public email. Only initially manual organisations can be updated.",
         "- `Presence of Medicinal Substance` remains documented-not-exported because `Medicinal Product Device` already maps to `medicinalProductCheck`.",
         "- Assigned Legacy UDI-DIs derive EUDAMED DI as `B-<UDI-DI>` with issuing entity `EUDAMED`; the UDI identifier keeps its original code and issuing entity.",
+        "",
+        "## Legacy exclusions outside the row counts",
+        "",
+        "These are runtime controls across sheets. Do not count them as additional dictionary rows.",
+        "",
+        "| Data | Treatment in this tool |",
+        "|---|---|",
+        "| Direct marking, unit of use, packages, Annex XVI, CMR or endocrine details | Legacy (089) blocks submission until corrected or explicitly excluded. Confirmed exclusions retain local data and omit XML. |",
+        "| Production identifiers and base quantity | Omitted on Legacy. Regulation mappings do not transfer to Legacy. |",
+        "| Medicinal and human blood or plasma substances | May be submitted for MDD / AIMDD when declarations and details agree. |",
+        "| Legacy clinical sizes | Stored locally, no XML support. Kept separate from 089 exclusions. |",
         "",
         "## Field Audit",
         "",
@@ -628,7 +470,7 @@ def write_markdown(rows: list[dict], path: Path) -> None:
     for row in rows:
         lines.append(
             "| {sheet} | {field_id} | {label} | {occurrence} | {template} | {importer} | {storage} | {exporter} | {xml} | `{status}` | {notes} |".format(
-                sheet=md(row.get("sheet", "")),
+                sheet=md(row.get("sheet", "") + " R" + str(row.get("row", ""))),
                 field_id=md(row.get("field_id", "")),
                 label=md(row.get("label", "")),
                 occurrence=md(row.get("occurrence", "")),

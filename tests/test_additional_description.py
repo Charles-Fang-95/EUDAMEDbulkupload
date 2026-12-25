@@ -74,6 +74,9 @@ class DescriptionRuleTests(XSDValidationBase):
             _, uid = self._seed(profile, version="1", basic_over={} if profile == "PR" else {"Is it a Kit": True},
                                 udi_over={"Additional Description": "Synthetic kit description", "Description Language": "de"})
             for service in SERVICES:
+                if profile == "IVDD" and service == "UDI_DI.POST":
+                    self.assertIn("Legacy", str(self.exporter.validate(service, [uid])["errors"]))
+                    continue
                 for xml in self._xmls(service, [uid]):
                     doc = ET.fromstring(xml)
                     self.assertTrue(_schema().validate(doc), str(_schema().error_log))
@@ -87,7 +90,10 @@ class DescriptionRuleTests(XSDValidationBase):
             for kit in (False, "FALSE", " false "):
                 _, uid = self._seed(profile, version="1", basic_over={"Is it a Kit": kit})
                 for service in SERVICES:
-                    self.assertEqual(self.exporter.validate(service, [uid])["errors"], [])
+                    if profile in ("MDD","AIMDD","IVDD") and service == "UDI_DI.POST":
+                        self.assertIn("Legacy", str(self.exporter.validate(service, [uid])["errors"]))
+                    else:
+                        self.assertEqual(self.exporter.validate(service, [uid])["errors"], [])
                 item = self.repo.get_udis_by_ids([uid])[0]
                 validator = DataValidator({"Basic UDI-DI": [item["basic_payload"]], "UDI-DI": [item["payload"]]})
                 validator._layer2_completeness_validation()
@@ -117,6 +123,9 @@ class DescriptionRuleTests(XSDValidationBase):
         with patch.object(importer_module, "EXPORT_DIR", self.tmp / "exports"):
             for profile in ("IVDD", "IVDR"):
                 for kit in (True, "TRUE"):
+                    from local_beta.storage import Repository
+                    self.repo = Repository(self.tmp / f"{profile}-{type(kit).__name__}.db")
+                    self.exporter.repository = self.repo
                     path = self.tmp / "kit.xlsx"
                     write_kit_workbook(path, kit=kit, profile=profile)
                     result = WorkbookImporter(self.repo).import_workbook(path)

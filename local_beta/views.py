@@ -1,3 +1,5 @@
+from . import submission as rules
+from .reconciliation import edit_revision
 import html
 import json
 import platform
@@ -82,8 +84,8 @@ SUPPORTED_SERVICES = {
         "task_zh": "给已注册 Basic 增加新的 UDI-DI",
         "task_en": "Add a new UDI-DI to an existing Basic",
         "label": "Upload of UDI-DI / Master UDI-DI for existing Basic UDI-DI",
-        "scope": "给已经存在于 EUDAMED 的 Basic UDI-DI 增加新的 UDI-DI。",
-        "scope_en": "Add new UDI-DIs to a Basic UDI-DI that already exists in EUDAMED.",
+        "scope": "给已登记的 Basic 追加 UDI-DI。Legacy 不适用。",
+        "scope_en": "Add UDI-DIs to an existing Basic. Legacy devices are excluded.",
         "requires": "Parent Basic UDI-DI 必须已存在于 EUDAMED；UDI-DI 不需要现有 version。新上传 UDI-DI 时可随 UDI-DI 一起输出 container package。",
         "requires_en": "The parent Basic UDI-DI must already exist in EUDAMED; the UDI-DI needs no existing version. Container packages can be exported together with the new UDI-DI.",
         "after": "适合后续追加规格、包装或型号，不适合首次创建 Basic。",
@@ -95,8 +97,8 @@ SUPPORTED_SERVICES = {
         "label": "Update Basic UDI",
         "scope": "更新已存在 Basic UDI-DI 的 Basic 层字段。",
         "scope_en": "Update Basic-level fields of an existing Basic UDI-DI.",
-        "requires": "必须填写当前 EUDAMED version，否则官方会拒绝更新。请在模板主表 B 列 Basic - Current Version 填写 EUDAMED 网页中该 Basic 的当前版本号。",
-        "requires_en": "The current EUDAMED version must be provided, otherwise the update will be rejected. Fill column B, Basic - Current Version, in the main template sheet with the current Basic version shown in EUDAMED.",
+        "requires": "请先在详情页核对当前登记版本和不可更新字段，填写核对依据。请在模板主表 B 列 Basic - Current Version 填写 EUDAMED 网页中该 Basic 的当前版本号。",
+        "requires_en": "Verify the version and registered fields on the detail page and record the source. Fill column B, Basic - Current Version, in the main template sheet with the current Basic version shown in EUDAMED.",
         "after": "只更新 Basic 层，不会更新 UDI-DI 层规格、市场或包装信息。",
         "after_en": "Updates the Basic level only; UDI-DI level specifications, market or packaging info are not changed.",
     },
@@ -106,10 +108,10 @@ SUPPORTED_SERVICES = {
         "label": "Update of UDI-DI / Master UDI-DI",
         "scope": "更新已存在 UDI-DI 的 UDI 层字段。",
         "scope_en": "Update UDI-level fields of an existing UDI-DI.",
-        "requires": "必须填写当前 EUDAMED version，否则官方会拒绝更新。请在模板主表 UDI 区域的 UDI - Current Version 列填写 EUDAMED 网页中该 UDI-DI 的当前版本号。",
-        "requires_en": "The current EUDAMED version must be provided, otherwise the update will be rejected. Fill the UDI - Current Version column in the UDI section of the main template sheet with the current UDI-DI version shown in EUDAMED.",
-        "after": "适合更改规格、警告、存储条件等 UDI-DI 层数据。国家/市场信息错误应优先通过 update/create new version 修正；只有器械身份、UDI-DI 或 Basic 关联本身错误且无法更新纠正时，才考虑 discard/逻辑删除并重建。",
-        "after_en": "Suitable for changing specifications, warnings, storage conditions and other UDI-DI level data. Market information errors should be corrected through update/create new version where possible; discard and re-registration should be reserved for device identity, UDI-DI or Basic linkage errors that cannot be corrected by update.",
+        "requires": "请先在详情页核对当前登记版本和不可更新字段，填写核对依据。请在模板主表 UDI 区域的 UDI - Current Version 列填写 EUDAMED 网页中该 UDI-DI 的当前版本号。",
+        "requires_en": "Verify the version and registered fields on the detail page and record the source. Fill the UDI - Current Version column in the UDI section of the main template sheet with the current UDI-DI version shown in EUDAMED.",
+        "after": "普通更新不含包装、原始制造商和市场信息。停止投放时保留本地市场明细，不能同时更正首投国。更正首投国须选 Correct First Market 并核对 Registered Market Countries。",
+        "after_en": "Ordinary updates omit packages, original manufacturer and markets. When placement ends, markets stay local and first-market correction is unavailable. For first market correction, select Correct First Market and verify Registered Market Countries.",
     },
     "PRODUCT_DESIGNER.PUT": {
         "task_zh": "更新原始制造商信息",
@@ -117,8 +119,8 @@ SUPPORTED_SERVICES = {
         "label": "Update product original manufacturer",
         "scope": "更新已注册器械的原始制造商。",
         "scope_en": "Update the original manufacturer of a registered device.",
-        "requires": "填写 Product Designer SRN 或组织名称及地址，二选一；不需要 UDI 当前版本号。旧版 Product Designer ID 请留空。",
-        "requires_en": "Provide Product Designer SRN or organisation name and address, exclusively. No UDI current version is required. Leave the deprecated Product Designer ID blank.",
+        "requires": "仅最初手工登记的组织可更新。填 ORGANISATION、组织当前版本、名称、地址和公开邮箱。",
+        "requires_en": "Only originally entered manual organisations. Supply ORGANISATION, organisation version, name, address and public email.",
         "after": "在 EUDAMED 选择 Update product original manufacturer 上传。空白不用于删除；提交前请核对完整组织信息。",
         "after_en": "Upload using Update product original manufacturer in EUDAMED. Blank values are not a deletion request; review the complete organisation information before submitting.",
     },
@@ -128,8 +130,8 @@ SUPPORTED_SERVICES = {
         "label": "Update market information",
         "scope": "更新已注册 UDI-DI 的上市国家及可用开始/结束日期；本 service 不能修改首次投放成员国。",
         "scope_en": "Update market countries and availability start/end dates for an already registered UDI-DI; this service cannot change the first placed Member State.",
-        "requires": "UDI-DI 必须已在 EUDAMED 注册；Market Info 明细表必须填写；Originally Placed on Market 必须且只能有一条 TRUE，并与 EUDAMED 当前保存的首次投放成员国一致。本 service 不需要 EUDAMED version 字段。",
-        "requires_en": "The UDI-DI must already be registered in EUDAMED; Market Info rows must be filled; Originally Placed on Market must have exactly one TRUE and must match the first placed Member State currently stored in EUDAMED. This service does not require the EUDAMED version field.",
+        "requires": "UDI-DI 必须已在 EUDAMED 注册；Market Info 明细表必须填写；Originally Placed on Market 必须且只能有一条 TRUE，并与 EUDAMED 当前保存的首次投放成员国一致。填写 Market Current Version（市场集合当前版本，首次创建填 0）。",
+        "requires_en": "The UDI-DI must already be registered in EUDAMED; Market Info rows must be filled; Originally Placed on Market must have exactly one TRUE and must match the first placed Member State currently stored in EUDAMED. Provide Market Current Version (0 only for first creation).",
         "after": "请提交期望的完整市场集合。停止在某国销售时优先填写 End Date，而不是删除该国行；如需修改首次投放成员国，请使用 UDI_DI.PATCH。",
         "after_en": "Submit the intended complete market set. To stop selling in a country, set End Date rather than deleting that country row. To change the first placed Member State, use UDI_DI.PATCH.",
     },
@@ -137,10 +139,10 @@ SUPPORTED_SERVICES = {
         "task_zh": "更新已注册 UDI-DI 的包装结构",
         "task_en": "Update package hierarchy for an existing UDI-DI",
         "label": "Update container package",
-        "scope": "更新已注册 UDI-DI 的 container package / 包装层级结构。",
-        "scope_en": "Update container package / packaging hierarchy for an already registered UDI-DI.",
-        "requires": "UDI-DI 必须已在 EUDAMED 注册；只有产品有 container package / 多层包装 DI 时才填写 Package Info。若填写 Package Info 行，该行必须包含 Package UDI-DI、issuing entity、child DI 和数量。本 service 不需要 EUDAMED version 字段。",
-        "requires_en": "The UDI-DI must already be registered in EUDAMED. Fill Package Info only when the product has container packages / package DIs. If a Package Info row is used, it must include Package UDI-DI, issuing entity, child DI and quantity. This service does not require the EUDAMED version field.",
+        "scope": "更新已注册 UDI-DI 的包装层级。Legacy 不适用。已有包装请填 Registered Package Quantities。",
+        "scope_en": "Update a registered UDI package hierarchy. Excludes Legacy. Enter Registered Package Quantities for existing packages.",
+        "requires": "UDI-DI 必须已在 EUDAMED 注册；只有产品有 container package / 多层包装 DI 时才填写 Package Info。若填写 Package Info 行，该行必须包含 Package UDI-DI、issuing entity、child DI 和数量。填写 Package Current Version（包装集合当前版本，首次创建填 0）。",
+        "requires_en": "The UDI-DI must already be registered in EUDAMED. Fill Package Info only when the product has container packages / package DIs. If a Package Info row is used, it must include Package UDI-DI, issuing entity, child DI and quantity. Provide Package Current Version (0 only for first creation).",
         "after": "适合维护已注册产品的包装层级。每一行 Package Info 表示一个 package DI 包含一个 child DI；多层包装请按层级关系填写。",
         "after_en": "Suitable for maintaining packaging hierarchy for registered products. Each Package Info row means one package DI contains one child DI; fill multi-level packaging by the hierarchy relationship.",
     },
@@ -299,7 +301,7 @@ def field_input(field: str, value, entity: str = "basic") -> str:
     spec = FIELD_SPECS.get((entity, field))
     current = "" if value is None else str(value)
     validation = spec.get("validation") if spec else None
-    readonly = field.startswith("Legacy ")
+    readonly = field.startswith("Legacy ") or field in {"Parent Basic UDI-DI", "Basic UDI-DI Code", "UDI-DI Code", "Issuing Entity", "UDI-DI Issuing Entity", "Manufacturer SRN", "Applicable Legislation"}
     if readonly:
         control = f'<input type="text" name="field_{esc(field)}" value="{esc(current)}" readonly>'
     elif validation == "boolean":
@@ -733,22 +735,27 @@ def support_status_panel(xsd_report: dict) -> str:
 
 
 def import_review_page(filename: str, changes: list, token: str) -> str:
-    title = t("确认更新 Basic 注册对象类别", "Review Basic registration category changes")
-    rows = "".join(
-        f"<tr><td>{esc(item['basic'])}</td><td>{esc(item['location'])}</td>"
-        f"<td>{esc(item['previous'])}</td><td>{esc(item['current'])}</td></tr>"
-        for item in changes
-    )
+    title = t("核对共用字段与登记类别", "Review shared values and registration categories")
+    rows = ""
+    for i, item in enumerate(changes):
+        control = esc(item["current"])
+        if item.get("options"):
+            options = "".join(f'<option value="{esc(v)}">{esc(v)}</option>' for v in item["options"])
+            control = f'<select name="choice_{i}" form="review" required><option value=""></option>{options}</select>'
+        rows += (f"<tr><td>{esc(item['basic'])} · {esc(item.get('field', ENTITY_FIELD))}<br>"
+                 f"{esc(', '.join(item.get('children', [])))}</td><td>{esc(item['location'])}</td>"
+                 f"<td>{esc(item['previous'])}</td><td>{control}</td></tr>")
+    skipped = ", ".join(changes[0].get("skipped", [])) if changes else ""
     body = f"""
     <section class="panel"><h1>{title}</h1><p>{esc(filename)}</p>
-      <p>{t('请核对以下 Basic 在 EUDAMED 的登记类别。确认后将按 Excel 更新所列 Basic 的类别，并导入整份工作簿。同一 Basic 下的全部 UDI 共用该类别。', 'Check these Basics against their EUDAMED registrations. Confirming applies the Excel categories shown below and imports the whole workbook. All UDIs under each Basic share its category.')}</p>
+      <p>{t('确认将更新所列 Basic 的共用值。跳过冲突组', 'Confirm changes to shared values. Skipped groups')} {esc(skipped) or '—'}</p>
       <div class="table-wrap"><table><thead><tr><th>Basic UDI-DI</th><th>{t('工作表及行号', 'Sheet and row')}</th>
-      <th>{t('产品库当前类别', 'Current library category')}</th><th>{t('Excel 拟更新类别', 'Proposed Excel category')}</th></tr></thead>
+      <th>{t('产品库当前值', 'Library value')}</th><th>{t('拟采用值', 'Selected value')}</th></tr></thead>
       <tbody>{rows}</tbody></table></div>
-      <form method="post" action="/import/confirm" class="toolbar">
+      <form id="review" method="post" action="/import/confirm" class="toolbar">
         <input type="hidden" name="token" value="{esc(token)}">
-        <button class="button secondary" name="action" value="cancel">{t('取消本次导入', 'Cancel import')}</button>
-        <button class="button primary" name="action" value="apply">{t('确认按 Excel 更新并导入', 'Apply Excel categories and import')}</button>
+        <button class="button secondary" name="action" value="cancel" formnovalidate>{t('取消本次导入', 'Cancel import')}</button>
+        <button class="button primary" name="action" value="apply">{t('确认按 Excel 更新并导入', 'Confirm values and import')}</button>
       </form>
     </section>
     """
@@ -775,7 +782,10 @@ def import_page(message: str = "", result: dict | None = None, message_level: st
         warnings = result["validation"]["warnings"]
         change_summary = result.get("change_summary", {})
         changes = result.get("changes", [])
+        skipped = result.get("skipped") or []
+        warning = alert_block(t("未写入的 Basic 组", "Skipped Basic groups") + " · " + ", ".join(skipped), "error") if skipped else ""
         change_cards = f"""
+        {warning}
         <section class="grid cards">
           <article class="card"><h2>{t('新增', 'Created')}</h2><p>{change_summary.get('created', 0)}</p></article>
           <article class="card"><h2>{t('已更新', 'Updated')}</h2><p>{change_summary.get('updated', 0)}</p></article>
@@ -1035,6 +1045,7 @@ def library_page(
     body = f"""
     <section class="panel">
       <h1>{t('产品库', 'Product Library')}</h1>
+      <a class="button" href="/declarations">{t("核对旧记录的 155 声明", "Review legacy template field 155")}</a>
       <p class="muted">{t('这里管理本地库中的 UDI-DI。搜索会匹配产品名、Reference、Basic UDI-DI、UDI-DI 和备注；可按 Manufacturer SRN 切换不同 actor 的产品。',
                           'Manage local UDI-DI records here. Search matches product name, Reference, Basic UDI-DI, UDI-DI and notes; switch between actors by Manufacturer SRN.')}</p>
       {import_batch_notice(filters)}
@@ -1144,7 +1155,6 @@ def basic_detail(record: dict, message: str = "", message_level: str = "notice",
     cert_json = json.dumps(record.get("cert_rows", []), ensure_ascii=False, indent=2)
     advanced = _advanced_json_block(
         [
-            ("cmr_json", "CMR Substances JSON", 8, cmr_json),
             ("cert_json", "Device Certificates JSON", 8, cert_json),
         ]
     )
@@ -1155,14 +1165,21 @@ def basic_detail(record: dict, message: str = "", message_level: str = "notice",
       <p>{state_badge(record['state'])} {change_badge(record.get('last_change_type'))} {freshness_badge(freshness)}</p>
       {message_block(message, message_level)}
       {classification_notice}
+      {conflict_form(record)}
+      <p>{t("155 人血或血浆衍生药物与 158 普通药物请分别确认。登记后不可通过 PATCH 更改。已有登记请按平台原值补录。", "Confirm 155 and 158 separately against the registration. Neither is editable by PATCH.")}</p>
+      <p>{t("影响全部关联 UDI", "Affects all linked UDIs")} · {esc(", ".join(record.get("children", [])))}</p>
+      <details><summary>{t("旧物质记录（只读，请逐 UDI 分配）","Historical substances (read-only, assign per UDI)")}</summary><pre>{esc(cmr_json)}</pre></details>
       <form action="/basic/{record['id']}" method="post" class="stack">
+        <input type="hidden" name="revision" value="{edit_revision(record)}">
         <div class="form-grid">{form_fields}</div>
         <label><span>{t('当前 EUDAMED 版本号（更新用）', 'Current EUDAMED version (for updates)')}</span><input type="text" name="version" value="{esc(record['version'])}"></label>
         <label><span>{t('本地状态', 'Local state')}</span>{state_select(record['state'])}</label>
         <label><span>{t('备注', 'Notes')}</span><textarea name="notes">{esc(record['notes'])}</textarea></label>
         {advanced}
+        <label><input type="checkbox" name="resolve_conflict">{t("我已核对登记类别（导入冲突请另行处理）", "I verified the registration category. Import conflicts require a separate review.")}</label>
         <button class="button primary" type="submit">{t('保存', 'Save')}</button>
       </form>
+      {review_form(record, "basic")}
     </section>
     {record_history_block(changes)}
     """
@@ -1177,6 +1194,7 @@ def udi_detail(record: dict, message: str = "", message_level: str = "notice", f
 
     advanced = _advanced_json_block(
         [
+            ("substances_json", "UDI · CMR Substances JSON", 8, _dump(record.get("substance_rows") or [])),
             ("market_json", "Market Information JSON", 8, _dump(record["market_rows"])),
             ("trade_name_json", "Trade Names JSON", 6, _dump(record.get("trade_name_rows", []))),
             ("warning_json", "Critical Warnings JSON", 6, _dump(record["warning_rows"])),
@@ -1194,13 +1212,17 @@ def udi_detail(record: dict, message: str = "", message_level: str = "notice", f
       <p>{state_badge(record['state'])} {change_badge(record.get('last_change_type'))} {freshness_badge(freshness)}</p>
       {message_block(message, message_level)}
       <form action="/udi/{record['id']}" method="post" class="stack">
+        <input type="hidden" name="revision" value="{edit_revision(record)}">
         <div class="form-grid">{form_fields}</div>
         <label><span>{t('当前 EUDAMED 版本号（更新用）', 'Current EUDAMED version (for updates)')}</span><input type="text" name="version" value="{esc(record['version'])}"></label>
         <label><span>{t('本地状态', 'Local state')}</span>{state_select(record['state'])}</label>
         <label><span>{t('备注', 'Notes')}</span><textarea name="notes">{esc(record['notes'])}</textarea></label>
         {advanced}
+        <label><input type="checkbox" name="allocate">{t("已核实本条 UDI 的物质归属或清空", "Confirm allocation or clearing for this UDI")}</label>
         <button class="button primary" type="submit">{t('保存', 'Save')}</button>
       </form>
+      {review_form(record, "udi")}
+      {review_form(record, "exclude")}
     </section>
     {record_history_block(changes)}
     """
@@ -2410,6 +2432,7 @@ def state_options(current: str) -> str:
         ("xml_generated", t("XML 已生成", "XML generated")),
         ("pending_update", t("待更新", "Pending update")),
         ("submitted", t("已提交", "Submitted")),
+        ("registered", t("已登记", "Registered")),
     ]
     return "".join(
         f'<option value="{value}"{" selected" if value == current else ""}>{label}</option>'
@@ -2423,6 +2446,7 @@ def state_select(current: str) -> str:
         ("xml_generated", t("XML 已生成", "XML generated")),
         ("pending_update", t("待更新", "Pending update")),
         ("submitted", t("已提交", "Submitted")),
+        ("registered", t("已登记", "Registered")),
     ]
     options = "".join(
         f'<option value="{value}"{" selected" if value == current else ""}>{label}</option>'
@@ -2484,6 +2508,7 @@ def state_badge(state: str) -> str:
         "xml_generated": t("XML 已生成", "XML generated"),
         "pending_update": t("待更新", "Pending update"),
         "submitted": t("已提交", "Submitted"),
+        "registered": t("已登记", "Registered"),
     }
     return f'<span class="badge state-{esc(state)}">{esc(labels.get(state, state))}</span>'
 
@@ -2527,3 +2552,87 @@ def filter_query(filters: dict) -> str:
             "import_id": filters.get("import_id", ""),
         }
     )
+
+def conflict_form(record):
+    if not record.get("conflicts"):
+        return ""
+    rows = []
+    for conflict in record["conflicts"]:
+        details = [f"{esc(i['sheet'])} {esc(i['row'])} · {esc(i['field'])} · {esc(i['message'])}"
+                   for i in conflict["issues"]]
+        rows.append(f"<li>{esc(conflict['file'])} · {esc(conflict['date'])}<br>{'<br>'.join(details)}</li>")
+    return f"""
+    <div class="alert error">
+      <strong>{t("存在未解决的导入冲突，导出已暂停", "Unresolved import conflicts. Export paused.")}</strong>
+      <ul>{''.join(rows)}</ul>
+      <p>{t("请核对原表、本地已保存值及关联 UDI。需修改时先保存，再回到此处确认。", "Check the workbook, saved values and linked UDIs. Save edits before confirming.")}</p>
+      <form method="post" action="/review/conflict/{record['id']}" class="stack">
+        <input type="hidden" name="revision" value="{esc(record['conflict_revision'])}">
+        <label>{t("重新输入 Basic 编码", "Retype Basic code")}<input name="verified_code" required></label>
+        <label>{t("核对人、依据与处理结果", "Reviewer, evidence and resolution")}<input name="source" required></label>
+        <label><input type="checkbox" name="confirm" required>{t("已逐项核对上述冲突并确认已保存值", "I reviewed all listed conflicts and verified the saved values.")}</label>
+        <button class="button">{t("记录处理结果并解除冲突", "Record resolution and clear conflicts")}</button>
+      </form>
+    </div>"""
+
+
+def correction_form(record, scope, value):
+    prior = record.get("reviewed_baseline")
+    if scope == "exclude" or not prior or prior == value or not record.get("correction_needed"):
+        return ""
+    return f"""
+    <details><summary>{t("更正误录的本地登记基线", "Correct an incorrectly recorded local baseline")}</summary>
+      <p>{t("仅限首次核对或后续核对时误录。请对照平台原值，正常升版用普通核实。此操作不会修改平台数据。", "For local recording errors only. Check EUDAMED first. Use ordinary verification for a new version. No platform data will change.")}</p>
+      <strong>{t("原核对值", "Previous baseline")}</strong><pre>{esc(json.dumps(prior, ensure_ascii=False, indent=2))}</pre>
+      <strong>{t("拟更正为已保存值", "Proposed saved values")}</strong><pre>{esc(json.dumps(value, ensure_ascii=False, indent=2))}</pre>
+      <form method="post" action="/review/correct-{scope}/{record['id']}" class="stack">
+        <input type="hidden" name="revision" value="{rules.review_revision(record, scope)}">
+        <label>{t("更正原因", "Reason for correction")}<input name="reason" required></label>
+        <label>{t("核对人及平台依据", "Reviewer and registration evidence")}<input name="source" required></label>
+        <label>{t("重新输入本条记录编码", "Retype this record code")}<input name="verified_code" required></label>
+        <label><input type="checkbox" name="confirm" required>{t("我已核对平台登记原值及版本", "I verified the registered values and version.")}</label>
+        <label><input type="checkbox" name="acknowledge" value="yes" required>{t("再次确认这是本地误录，保留原核对记录", "I confirm a local recording error. Keep the original review.")}</label>
+        <button class="button">{t("更正本地基线并记录原因", "Correct baseline and record reason")}</button>
+      </form>
+    </details>"""
+
+
+def review_form(record, scope):
+    if scope != "basic" and not record.get("basic_payload"):
+        return ""
+    if scope == "exclude" and record["basic_payload"].get("Applicable Legislation") not in {"MDD","AIMDD","IVDD"}:
+        return ""
+    value = rules.snapshot(record, scope)
+    title = (t("保留本地并排除 089 禁传字段", "Keep local data and exclude fields prohibited by 089")
+             if scope == "exclude" else t("核实已登记版本及不可变字段", "Verify registered version and fixed fields"))
+    return f"""
+    <details><summary>{title}</summary>
+      <p>{t("请先保存修改，再对照平台逐项核实下列已保存内容。", "Save edits first and compare the saved values below with EUDAMED.")}</p>
+      <pre>{esc(json.dumps(value, ensure_ascii=False, indent=2))}</pre>
+      <form method="post" action="/review/{scope}/{record['id']}" class="stack">
+        <input type="hidden" name="revision" value="{rules.review_revision(record, scope)}">
+        <label>{t("核对人及依据", "Reviewer and evidence")}<input name="source" required></label>
+        <label><input type="checkbox" name="confirm" required>{title}</label>
+        <button class="button">{t("记录核实结果", "Record verification")}</button>
+      </form>
+    </details>{correction_form(record, scope, value)}"""
+
+
+def declaration_page(items):
+    rows = []
+    title = t("旧表补录 155 · 人血或血浆衍生药物", "Field 155 · Medicinal product derived from human blood or plasma")
+    for record, children, high, digest in sorted(items, key=lambda r: not r[2]):
+        data = record["payload"]
+        control = (t("逐条核对", "Individual review") if high else
+                   f'<input type="checkbox" name="selected" value="{digest}">')
+        rows.append(f"""<tr class="{'alert error' if high else ''}"><td>{control}</td>
+            <td><a href="/basic/{record['id']}">{esc(record['basic_code'])}</a></td>
+            <td>{esc(data.get('Device Name/Model') or data.get('Device Model'))}</td>
+            <td>{esc(data.get('Risk Class'))}</td><td>{len(children)}</td><td>{esc(record['state'])}</td></tr>""")
+    return page(title, f"""<section class="panel"><h1>{title}</h1>
+      <p>{t('仅选择已核实为否的 Basic。已登记器械按平台原值补录。III 类、AIMDD、人源组织、给药、药物或已有明细须打开详情逐项核对。','Select only verified negatives. Use registered values where applicable. Class III, AIMDD, tissue, medicine or existing substance entries need individual review.')}</p>
+      <form method="post" action="/declarations" class="stack"><table><thead><tr><th>155 = FALSE</th>
+      <th>Basic</th><th>Device</th><th>Class</th><th>UDI</th><th>State</th></tr></thead><tbody>{''.join(rows)}</tbody></table>
+      <label>{t('核对人及依据', 'Reviewer and evidence')}<input name="source" required></label>
+      <label><input type="checkbox" name="confirm" required>{t('我确认已选记录 155 均为否，登记后不可 PATCH 修改。','I verified 155 is FALSE for each selection. PATCH cannot change it after registration.')} BR-DTX-UDI-033</label>
+      <button class="button">{t('确认所选记录', 'Confirm selection')}</button></form></section>""", "/library")

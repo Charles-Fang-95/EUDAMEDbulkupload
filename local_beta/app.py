@@ -2,6 +2,7 @@ import hashlib
 import json
 import os
 import shutil
+import sqlite3
 import sys
 import traceback
 import threading
@@ -16,7 +17,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-from EUDAMED_TOOL_v2.validator import CONFLICT_FIELD, ENTITY_FIELD
+from EUDAMED_TOOL_v2.validator import CONFLICT_FIELD, ENTITY_FIELD, registration_profile, basic_issues
+from . import submission as rules
+from .reconciliation import edit_revision
+from .views import declaration_page, esc
 
 from .constants import (
     BASIC_FIELDS,
@@ -254,6 +258,44 @@ class App:
             return self.respond_html(request, ack_page())
         if request.command == "POST" and path == "/ack":
             return self.handle_ack(request)
+        if request.command == "GET" and path == "/declarations":
+            return self.respond_html(request, declaration_page(rules.pending_declarations(self.repository)))
+        if request.command == "POST" and (path.startswith("/review/") or path == "/declarations"):
+            form = self.read_form(request)
+            try:
+                if form.get("confirm") != ["on"]:
+                    raise ValueError("请明确确认 / Confirmation required")
+                source = form.get("source", [""])[0]
+                if path == "/declarations":
+                    rules.confirm_absence(self.repository, form.get("selected", []), source)
+                    return self.redirect(request, "/declarations")
+                _, _, scope, key = path.split("/")
+                revision = form.get("revision", [""])[0]
+                confirmed_code = form.get("verified_code", [""])[0].strip()
+                if scope == "conflict":
+                    rules.resolve_import_conflict(self.repository, int(key), revision, source, confirmed_code)
+                    return self.redirect(request, "/basic/" + key)
+                if scope in {"correct-basic", "correct-udi"}:
+                    scope = scope.split("-")[1]
+                    rules.correct_baseline(self.repository, scope, int(key), revision, source,
+                                           form.get("reason", [""])[0], confirmed_code,
+                                           form.get("acknowledge") == ["yes"])
+                    return self.redirect(request, "/" + scope + "/" + key)
+                with self.repository.transaction():
+                    items = (self.repository.get_basics_by_ids if scope == "basic" else
+                             self.repository.get_udis_by_ids)([int(key)])
+                    if not items or scope not in {"basic","udi","exclude"}:
+                        raise ValueError("Missing record")
+                    item = items[0]
+                    if not item.get("basic_payload") and scope != "basic":
+                        raise ValueError("Missing Basic")
+                    rules.review_context(self.repository, item, "basic" if scope == "basic" else "udi")
+                    if rules.review_revision(item, scope) != revision:
+                        raise ValueError("数据已变化，请刷新 / Refresh and verify again")
+                    rules.confirm_snapshot(self.repository, scope, item, source)
+                return self.redirect(request, ("/basic/" if scope == "basic" else "/udi/") + key)
+            except ValueError as exc:
+                return self.respond_html(request, page("Review", esc(str(exc))), HTTPStatus.CONFLICT)
         if request.command == "GET" and path == "/library":
             filters = self._filters_from_query(query)
             pagination = self._pagination_from_query(query)
@@ -276,6 +318,7 @@ class App:
                 return self.respond_html(request, page(t("未找到","Not found"), f"<section class='panel'><h1>{t('未找到 Basic UDI-DI','Basic UDI-DI not found')}</h1></section>"), HTTPStatus.NOT_FOUND)
             freshness = self.repository.export_freshness("basic", [record["basic_code"]]).get(record["basic_code"], {})
             changes = self.repository.get_record_import_changes("basic", record["basic_code"])
+            rules.review_context(self.repository, record, "basic")
             return self.respond_html(request, basic_detail(record, freshness=freshness, changes=changes))
         if request.command == "GET" and path.startswith("/basic/"):
             record_id = self._parse_int_id(path)
@@ -286,6 +329,7 @@ class App:
                 return self.not_found(request, t("未找到 Basic UDI-DI","Basic UDI-DI not found"))
             freshness = self.repository.export_freshness("basic", [record["basic_code"]]).get(record["basic_code"], {})
             changes = self.repository.get_record_import_changes("basic", record["basic_code"])
+            rules.review_context(self.repository, record, "basic")
             return self.respond_html(request, basic_detail(record, freshness=freshness, changes=changes))
         if request.command == "POST" and path.startswith("/basic/"):
             record_id = self._parse_int_id(path)
@@ -301,6 +345,7 @@ class App:
                 return self.not_found(request, t("未找到 UDI-DI","UDI-DI not found"))
             freshness = self.repository.export_freshness("udi", [record["udi_code"]]).get(record["udi_code"], {})
             changes = self.repository.get_record_import_changes("udi", record["udi_code"])
+            rules.review_context(self.repository, record, "udi")
             return self.respond_html(request, udi_detail(record, freshness=freshness, changes=changes))
         if request.command == "POST" and path.startswith("/udi/"):
             record_id = self._parse_int_id(path)
@@ -350,6 +395,10 @@ class App:
             return self.respond_file(request, template_path, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
         if request.command == "GET" and path.startswith("/download/"):
             filename = path.split("/")[-1]
+            if not filename or Path(filename).name != filename or filename in {".", ".."}:
+                return self.not_found(request, "Invalid filename")
+            if filename.endswith((".xml", ".zip")) and not self.repository.published(filename):
+                return self.not_found(request, "No completed export")
             return self.respond_file(request, EXPORT_DIR / filename, self._download_content_type(filename))
         return self.respond_html(request, page(t("未找到","Not found"), f"<section class='panel'><h1>{t('页面不存在','Page not found')}</h1></section>"), HTTPStatus.NOT_FOUND)
 
@@ -372,10 +421,12 @@ class App:
                 file_part = files.get("workbook")
                 if not file_part:
                     return self.respond_html(request, import_page(t("请选择一个 Excel 文件。", "Please choose an Excel file."), message_level="error"), HTTPStatus.BAD_REQUEST)
-                upload_path = UPLOAD_DIR / Path(file_part["filename"]).name
+                upload_path = UPLOAD_DIR / token_urlsafe(16) / Path(file_part["filename"]).name
+                upload_path.parent.mkdir(exist_ok=False)
                 upload_path.write_bytes(file_part["content"])
                 digest = hashlib.sha256(file_part["content"]).digest()
-            result = self.importer.import_workbook(upload_path, reviewed_changes=reviewed)
+            choices = {k[7:]: v[0] for k,v in form.items() if k.startswith("choice_")} if confirm else {}
+            result = self.importer.import_workbook(upload_path, reviewed_changes=reviewed, choices=choices)
             if "review_required" in result:
                 changes = result["review_required"]
                 if not changes:
@@ -445,33 +496,74 @@ class App:
         )
         return self.respond_html(request, ack_page(result=result, message=message, message_level=level))
 
+    @staticmethod
+    def _detail_rows(form, name, record):
+        field = name + "_json"
+        return parse_json_array(form[field][0]) if field in form else record[name + "_rows"]
+
+    @staticmethod
+    def _apply_form(form, record, payload, fields):
+        if form.get("revision", [None])[0] != edit_revision(record):
+            raise ValueError("请刷新后重新核对 / Refresh and review the current record")
+        for field in fields:
+            if "field_" + field not in form:
+                continue
+            value = form["field_" + field][0].strip()
+            if field in {"Parent Basic UDI-DI","Basic UDI-DI Code","UDI-DI Code","Issuing Entity","UDI-DI Issuing Entity","Manufacturer SRN","Applicable Legislation"} or field.startswith("Legacy "):
+                if value != str(payload.get(field) or ""):
+                    raise ValueError(f"{field} 不允许改写 / Locked")
+                continue
+            payload[field] = value
+        issues = list(rules.boolean_errors(payload))
+        if issues:
+            raise ValueError(" / ".join(issues))
+
     def handle_basic_update(self, request: BaseHTTPRequestHandler, record_id: int):
         record = self.repository.get_basic(record_id)
         if not record:
             return self.respond_html(request, page(t("未找到","Not found"), f"<section class='panel'><h1>{t('未找到 Basic UDI-DI','Basic UDI-DI not found')}</h1></section>"), HTTPStatus.NOT_FOUND)
         form = self.read_form(request)
         payload = dict(record["payload"])
-        for field in BASIC_FIELDS:
-            payload[field] = form.get(f"field_{field}", [""])[0]
-        if payload.get(ENTITY_FIELD):
-            payload.pop(CONFLICT_FIELD, None)
-        elif payload.get(CONFLICT_FIELD):
-            payload[ENTITY_FIELD] = record["payload"].get(ENTITY_FIELD, "")
         try:
-            cmr_rows = parse_json_array(form.get("cmr_json", [""])[0])
-            cert_rows = parse_json_array(form.get("cert_json", [""])[0])
+            self._apply_form(form, record, payload, BASIC_FIELDS)
+            if form.get("resolve_conflict") and payload.get(ENTITY_FIELD):
+                payload.pop(CONFLICT_FIELD, None)
+            profile = registration_profile(payload)
+            if (record["payload"].get(ENTITY_FIELD) or "") != (payload.get(ENTITY_FIELD) or "") and not form.get("resolve_conflict"):
+                raise ValueError("请确认登记类别 / Confirm registration category")
+            issues = [msg for _, msg in basic_issues(payload)]
+            if issues:
+                raise ValueError(" / ".join(issues))
+            if form.get("resolve_conflict"):
+                issues.extend(rules.basic_errors(payload, profile))
+                if issues:
+                    raise ValueError(" / ".join(issues))
+            cmr_rows = record["cmr_rows"]
+            cert_rows = self._detail_rows(form, "cert", record)
         except ValueError as exc:
+            rules.review_context(self.repository, record, "basic")
             return self.respond_html(request, basic_detail(record, f"{t('保存失败','Save failed')}: {exc}", "error"), HTTPStatus.BAD_REQUEST)
-        self.repository.update_basic(
-            record_id=record_id,
-            payload=payload,
-            cmr_rows=cmr_rows,
-            cert_rows=cert_rows,
-            version=form.get("version", [""])[0],
-            state=form.get("state", ["draft"])[0],
-            notes=form.get("notes", [""])[0],
-        )
+        try:
+            with self.repository.transaction():
+                current = self.repository.get_basic(record_id)
+                if not current or edit_revision(current) != edit_revision(record):
+                    raise ValueError("数据已变化，请刷新 / Refresh and review the current record")
+                self.repository.update_basic(
+                    record_id=record_id,
+                    payload=payload,
+                    cmr_rows=cmr_rows,
+                    cert_rows=cert_rows,
+                    version=form.get("version", [record["version"]])[0],
+                    state=form.get("state", [record["state"]])[0],
+                    notes=form.get("notes", [record["notes"]])[0],
+                )
+                for field in (rules.HUMAN, rules.MEDICINE):
+                    if payload.get(field) != record["payload"].get(field):
+                        self.repository.record_review(field, record["basic_code"], {"value":payload.get(field)}, "Basic detail")
+        except ValueError as exc:
+            return self.respond_html(request, page(t("保存失败", "Save failed"), esc(str(exc))), HTTPStatus.CONFLICT)
         updated = self.repository.get_basic(record_id)
+        rules.review_context(self.repository, updated, "basic")
         freshness = self.repository.export_freshness("basic", [updated["basic_code"]]).get(updated["basic_code"], {}) if updated else {}
         changes = self.repository.get_record_import_changes("basic", updated["basic_code"]) if updated else []
         return self.respond_html(request, basic_detail(updated, t("保存成功。","Saved."), "success", freshness, changes))
@@ -482,33 +574,49 @@ class App:
             return self.respond_html(request, page(t("未找到","Not found"), f"<section class='panel'><h1>{t('未找到 UDI-DI','UDI-DI not found')}</h1></section>"), HTTPStatus.NOT_FOUND)
         form = self.read_form(request)
         payload = dict(record["payload"])
-        for field in UDI_FIELDS:
-            payload[field] = form.get(f"field_{field}", [""])[0]
         try:
-            market_rows = parse_json_array(form.get("market_json", [""])[0])
-            warning_rows = parse_json_array(form.get("warning_json", [""])[0])
-            storage_rows = parse_json_array(form.get("storage_json", [""])[0])
-            package_rows = parse_json_array(form.get("package_json", [""])[0])
-            trade_name_rows = parse_json_array(form.get("trade_name_json", [""])[0])
-            clinical_size_rows = parse_json_array(form.get("clinical_size_json", [""])[0])
-            annex_xvi_rows = parse_json_array(form.get("annex_xvi_json", [""])[0])
+            self._apply_form(form, record, payload, UDI_FIELDS)
+            market_rows = self._detail_rows(form, "market", record)
+            warning_rows = self._detail_rows(form, "warning", record)
+            storage_rows = self._detail_rows(form, "storage", record)
+            package_rows = self._detail_rows(form, "package", record)
+            trade_name_rows = self._detail_rows(form, "trade_name", record)
+            clinical_size_rows = self._detail_rows(form, "clinical_size", record)
+            annex_xvi_rows = self._detail_rows(form, "annex_xvi", record)
+            substances = parse_json_array(form.get("substances_json", [""])[0])
+            if not form.get("allocate"):
+                if "substances_json" in form and substances != (record["substance_rows"] or []):
+                    raise ValueError("请确认物质归属 / Confirm allocation")
+                substances = None
+            elif "substances_json" not in form:
+                raise ValueError("Missing substance data")
         except ValueError as exc:
+            rules.review_context(self.repository, record, "udi")
             return self.respond_html(request, udi_detail(record, f"{t('保存失败','Save failed')}: {exc}", "error"), HTTPStatus.BAD_REQUEST)
-        self.repository.update_udi(
-            record_id=record_id,
-            payload=payload,
-            market_rows=market_rows,
-            warning_rows=warning_rows,
-            storage_rows=storage_rows,
-            package_rows=package_rows,
-            trade_name_rows=trade_name_rows,
-            clinical_size_rows=clinical_size_rows,
-            annex_xvi_rows=annex_xvi_rows,
-            version=form.get("version", [""])[0],
-            state=form.get("state", ["draft"])[0],
-            notes=form.get("notes", [""])[0],
-        )
+        try:
+            with self.repository.transaction():
+                current = self.repository.get_udi(record_id)
+                if not current or edit_revision(current) != edit_revision(record):
+                    raise ValueError("数据已变化，请刷新 / Refresh and review the current record")
+                self.repository.update_udi(
+                    record_id=record_id,
+                    payload=payload,
+                    market_rows=market_rows,
+                    warning_rows=warning_rows,
+                    storage_rows=storage_rows,
+                    package_rows=package_rows,
+                    trade_name_rows=trade_name_rows,
+                    clinical_size_rows=clinical_size_rows,
+                    annex_xvi_rows=annex_xvi_rows,
+                    substance_rows=substances,
+                    version=form.get("version", [record["version"]])[0],
+                    state=form.get("state", [record["state"]])[0],
+                    notes=form.get("notes", [record["notes"]])[0],
+                )
+        except ValueError as exc:
+            return self.respond_html(request, page(t("保存失败", "Save failed"), esc(str(exc))), HTTPStatus.CONFLICT)
         updated = self.repository.get_udi(record_id)
+        rules.review_context(self.repository, updated, "udi")
         freshness = self.repository.export_freshness("udi", [updated["udi_code"]]).get(updated["udi_code"], {}) if updated else {}
         changes = self.repository.get_record_import_changes("udi", updated["udi_code"]) if updated else []
         return self.respond_html(request, udi_detail(updated, t("保存成功。","Saved."), "success", freshness, changes))
@@ -539,11 +647,14 @@ class App:
         action = form.get("action", ["export"])[0]
         if not result:
             operation = self.exporter.validate if action == "preflight" else self.exporter.export
-            result = operation(service_type, record_ids, include_udi_post=form.get("include_udi_post") == ["yes"])
             if invalid_ids:
-                result["warnings"].append(
-                    f"{t('忽略了无效记录 ID', 'Ignored invalid record IDs')}: {', '.join(invalid_ids)}"
-                )
+                result = {"errors": [t("存在无效记录，已停止导出。", "Invalid record IDs. Export stopped.")], "warnings": [], "batches": []}
+            else:
+                try:
+                    result = operation(service_type, record_ids, include_udi_post=form.get("include_udi_post") == ["yes"])
+                except (OSError, sqlite3.Error, ValueError, RuntimeError) as exc:
+                    result = {"errors": [t("操作未完成，请核对数据和本地目录。", "Operation failed. Check data and local storage.") + " " + str(exc)],
+                              "warnings": [], "batches": []}
             result["selection_mode"] = selection_mode
             result["selected_count"] = len(record_ids)
             result["action"] = action

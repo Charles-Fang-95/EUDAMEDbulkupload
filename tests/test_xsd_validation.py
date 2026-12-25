@@ -137,6 +137,8 @@ class XSDValidationBase(unittest.TestCase):
                      "Applicable Legislation", "Device Type", "Device Name/Model", "EMDN Code")}
             basic.update({"Registration Entity Type": "PR/SPP", "Manufacturer SRN": "DE-PR-000000001",
                           "Additional Description": "Synthetic medical purpose", "PR Medical Purpose Language": "de"})
+        if profile in {"MDR", "MDD", "AIMDD"}:
+            basic.update({"Human Blood or Plasma Derivative": "FALSE", "Medicinal Product Device": "FALSE"})
         if basic_over:
             basic.update(basic_over)
         bcode = str(basic["Basic UDI-DI Code"])
@@ -150,6 +152,7 @@ class XSDValidationBase(unittest.TestCase):
             if market_rows is None:
                 market_rows = []
             udi.update({"Additional Description": "Synthetic system description", "Description Language": "en"})
+        udi.update({"Market Current Version": "0", "Package Current Version": "0"})
         if udi_over:
             udi.update(udi_over)
         effective_ucode = str(udi["UDI-DI Code"])
@@ -166,6 +169,10 @@ class XSDValidationBase(unittest.TestCase):
                              annex_xvi_rows=_link(annex_xvi_rows), version=version)
         bid = next(b["id"] for b in self.repo.list_basics(limit=999) if b["basic_code"] == bcode)
         uid = next(u["id"] for u in self.repo.list_udis(limit=999) if u["udi_code"] == effective_ucode)
+        if version:
+            from local_beta.submission import snapshot
+            for scope, item in [("basic", self.repo.get_basic(bid)), ("udi", self.repo.get_udi(uid))]:
+                self.repo.record_review(scope, item[scope + "_code"], snapshot(item, scope), "synthetic baseline")
         return bid, uid
 
     def _xmls(self, service, record_ids):
@@ -211,7 +218,10 @@ class ServiceProfileMatrix(XSDValidationBase):
         for p in WORKING_PROFILES:
             with self.subTest(profile=p):
                 _, uid = self._seed(p)
-                self._assert_valid("UDI_DI.POST", [uid], f"UDI_DI.POST/{p}")
+                if p in ("MDD", "AIMDD", "IVDD"):
+                    self.assertIn("Legacy", str(self.exporter.export("UDI_DI.POST", [uid])["errors"]))
+                else:
+                    self._assert_valid("UDI_DI.POST", [uid], f"UDI_DI.POST/{p}")
 
     def test_basic_patch(self):
         for p in WORKING_PROFILES:
@@ -236,7 +246,10 @@ class ServiceProfileMatrix(XSDValidationBase):
         for p in WORKING_PROFILES:
             with self.subTest(profile=p):
                 _, uid = self._seed(p, package_rows=pkg)
-                self._assert_valid("PACKAGE_UDI.PUT", [uid], f"PACKAGE_UDI.PUT/{p}")
+                if p in ("MDD", "AIMDD", "IVDD"):
+                    self.assertIn("Legacy", str(self.exporter.export("PACKAGE_UDI.PUT", [uid])["errors"]))
+                else:
+                    self._assert_valid("PACKAGE_UDI.PUT", [uid], f"PACKAGE_UDI.PUT/{p}")
 
     def test_market_and_package_updates_use_official_put_operation_and_accept_old_aliases(self):
         _, market_uid = self._seed("MDR")
@@ -286,7 +299,7 @@ class LegacyEudamedDIIdentifiers(XSDValidationBase):
         for profile, udi_tag, basic_tag, udi_code in cases:
             with self.subTest(profile=profile):
                 _, uid = self._seed(
-                    profile,
+                    profile, version="1",
                     udi_over={
                         "UDI-DI Code": udi_code,
                         "UDI-DI Issuing Entity": "GS1",
@@ -309,13 +322,16 @@ class LegacyEudamedDIIdentifiers(XSDValidationBase):
                     (f"B-{udi_code}", "EUDAMED"),
                 )
 
-                udi_post_xml = self._xmls("UDI_DI.POST", [uid])[0]
-                udi_post_doc = ET.fromstring(udi_post_xml)
-                self.assertTrue(_schema().validate(udi_post_doc))
-                udi_post_node = udi_post_doc.xpath("//*[local-name()='UDIDIData']")[0]
-                self.assertEqual(self._identifier_pair(udi_post_node, "identifier"), (udi_code, "GS1"))
+                refused = self.exporter.export("UDI_DI.POST", [uid])
+                self.assertIn("095", str(refused["errors"]))
+                self.assertNotIn("file_path", refused)
+                udi_patch_xml = self._xmls("UDI_DI.PATCH", [uid])[0]
+                udi_patch_doc = ET.fromstring(udi_patch_xml)
+                self.assertTrue(_schema().validate(udi_patch_doc))
+                udi_patch_node = udi_patch_doc.xpath("//*[local-name()='UDIDIData']")[0]
+                self.assertEqual(self._identifier_pair(udi_patch_node, "identifier"), (udi_code, "GS1"))
                 self.assertEqual(
-                    self._identifier_pair(udi_post_node, "basicUDIIdentifier"),
+                    self._identifier_pair(udi_patch_node, "basicUDIIdentifier"),
                     (f"B-{udi_code}", "EUDAMED"),
                 )
 
@@ -344,14 +360,16 @@ class LegacyEudamedDIIdentifiers(XSDValidationBase):
         self.assertEqual(self._identifier_pair(basic_node, "identifier"), (basic_code, "EUDAMED"))
 
     def test_mdd_aimdd_ivdd_generated_eudamed_pair_validates_against_production_xsd(self):
-        basic_code = "B-CR023368"
-        udi_code = "D-CR023368"
+        from local_beta.legacy_identifiers import generate_eudamed_pair
+        # The same stored DI cannot switch legislation between cases.
         for profile, udi_tag, basic_tag in [
             ("MDD", "MDEUData", "MDEUDI"),
             ("AIMDD", "MDEUData", "MDEUDI"),
             ("IVDD", "IVDEUData", "IVDEUDI"),
         ]:
             with self.subTest(profile=profile):
+                body = {"MDD": "CR0233", "AIMDD": "CR0234", "IVDD": "CR0235"}[profile]
+                basic_code, udi_code = generate_eudamed_pair(body)
                 _, uid = self._seed(
                     profile,
                     basic_over={
@@ -364,7 +382,7 @@ class LegacyEudamedDIIdentifiers(XSDValidationBase):
                         "UDI-DI Issuing Entity": "EUDAMED",
                         "Parent Basic UDI-DI": basic_code,
                         "Legacy Has Assigned UDI-DI": "FALSE",
-                        "Legacy EUDAMED DI Input": "CR0233",
+                        "Legacy EUDAMED DI Input": body,
                         "Legacy EUDAMED DI": basic_code,
                         "Legacy EUDAMED ID": udi_code,
                         "Legacy Identifier Method": "generated_from_input",
@@ -510,7 +528,12 @@ class FieldVariants(XSDValidationBase):
                     warning_rows=[{"Warning Type": "CW001 - Biological risk"}],
                     storage_rows=[{"Storage Condition Type": "SHC001 - Keep dry"}],
                 )
+                from local_beta.submission import confirm_snapshot
+                self.assertIn("089", str(self.exporter.export("DEVICE.POST", [uid])["errors"]))
+                confirm_snapshot(self.repo, "exclude", self.repo.get_udi(uid), "reviewed synthetic exclusions")
                 self._assert_valid("DEVICE.POST", [uid], f"{profile}(maximal-applicable)")
+                doc = ET.fromstring(self._xmls("DEVICE.POST", [uid])[0])
+                self.assertFalse(doc.xpath('//*[local-name()="packages" or local-name()="deviceMarking"]'))
 
     def test_legacy_profiles_do_not_export_production_identifier(self):
         for profile in ["MDD", "AIMDD", "IVDD"]:
@@ -611,16 +634,24 @@ class OriginalManufacturerTests(XSDValidationBase):
     def test_original_manufacturer_service_and_registration(self):
         variants = [
             {"Product Designer SRN": "DE-MF-000000002"},
-            {"Product Designer Organisation Name": "Original & Manufacturer", "Product Designer Country": "CN", "Product Designer Post Code": "200000", "Product Designer City": "Shanghai", "Product Designer Street": "Example", "Product Designer Street Number": "12"},
+            {"Product Designer Organisation Name": "Original & Manufacturer", "Product Designer Email": "qa@example.org", "Original Manufacturer Registration": "ORGANISATION", "Original Manufacturer Current Version": "1", "Product Designer Country": "CN", "Product Designer Post Code": "200000", "Product Designer City": "Shanghai", "Product Designer Street": "Example", "Product Designer Street Number": "12"},
         ]
         for profile in WORKING_PROFILES:
             for values in variants:
                 _, uid = self._seed(profile, version="1", udi_over=values)
                 for service in ("DEVICE.POST", "UDI_DI.POST", "UDI_DI.PATCH", "PRODUCT_DESIGNER.PUT"):
                     with self.subTest(profile=profile, service=service, values=values):
+                        if ((service == "UDI_DI.POST" and profile in ("MDD","AIMDD","IVDD")) or
+                                (service == "PRODUCT_DESIGNER.PUT" and "Product Designer SRN" in values)):
+                            self.assertTrue(self.exporter.export(service, [uid])["errors"])
+                            continue
                         self._assert_valid(service, [uid], "original manufacturer")
                         doc = ET.fromstring(self._xmls(service, [uid])[0])
-                        self.assertEqual(len(doc.xpath('//*[local-name()="productDesignerActor"]')), 1)
+                        self.assertEqual(len(doc.xpath('//*[local-name()="productDesignerActor"]')), int(service != "UDI_DI.PATCH"))
+                        if "Product Designer Email" in values and service != "UDI_DI.PATCH":
+                            self.assertEqual(doc.xpath('//*[local-name()="organizationName"]/*[local-name()="language"]/text()'), ["ANY"])
+                            self.assertEqual(doc.xpath('//*[local-name()="eMail"]/text()'), ["qa@example.org"])
+                            self.assertEqual(doc.xpath('//*[local-name()="public"]/text()'), ["true"])
                         if service == "PRODUCT_DESIGNER.PUT":
                             self.assertEqual(doc.xpath('//*[local-name()="recipient"]//*[local-name()="serviceOperation"]/text()'), ["PUT"])
 
@@ -644,7 +675,7 @@ class OriginalManufacturerTests(XSDValidationBase):
         import openpyxl
         from local_beta.importer import WorkbookImporter
         from local_beta.template_schema import ENTRY_SHEETS, RELATED_SHEETS, columns_for_entry_sheet
-        values = {"Nomenclature Code": "W0101", "Product Designer Organisation Name": "Factory <A>", "Product Designer Country": "CN", "Product Designer Post Code": "200000", "Product Designer City": "Shanghai"}
+        values = {"Nomenclature Code": "W0101", "Product Designer Organisation Name": "Factory <A>", "Product Designer Email": "qa@example.org", "Original Manufacturer Registration": "ORGANISATION", "Original Manufacturer Current Version": "1", "Product Designer Country": "CN", "Product Designer Post Code": "200000", "Product Designer City": "Shanghai"}
         _, uid = self._seed("MDR", udi_over=values)
         item = self.repo.get_udis_by_ids([uid])[0]
         basic = self.repo.get_basic_by_code(item["basic_code"])["payload"]

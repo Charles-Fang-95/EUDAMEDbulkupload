@@ -50,7 +50,8 @@ def write_pack_workbook(path, entities=(None,), *, pr=False, full_template=False
             values.update({"Basic - Additional Description": "Fictional producer medical purpose",
                            "Basic - PR Medical Purpose Language": "de"})
         else:
-            values.update({"UDI - Quantity of Device": "3", "UDI - Single Use Device": True,
+            values.update({"Basic - Medicinal Product Device": False,
+                           "UDI - Quantity of Device": "3", "UDI - Single Use Device": True,
                            "UDI - Containing Latex": False, "UDI - Reprocessed Single Use Device": False})
             market = workbook["Market Info"]
             for cell in market[1]:
@@ -83,7 +84,7 @@ class RegistrationEntityTests(XSDValidationBase):
                         for element, expected in (("numberOfReuses", "0"), ("baseQuantity", "3"),
                                                   ("latex", "false"), ("reprocessed", "true")):
                             self.assertEqual(doc.xpath(f"//udidi:{element}/text()", namespaces=NS), [expected])
-                        self.assertEqual(doc.xpath("//udidi:marketInfos//marketinfo:country/text()", namespaces=NS), ["IT"])
+                        self.assertEqual(doc.xpath("//udidi:marketInfos//marketinfo:country/text()", namespaces=NS), [] if service == "UDI_DI.PATCH" else ["IT"])
                         self.assertEqual(doc.xpath("//udidi:additionalDescription//lsn:language/text()", namespaces=NS), ["DE"])
 
     def test_old_xsd_valid_pr_projection_omitted_device_declarations(self):
@@ -135,6 +136,7 @@ class RegistrationEntityTests(XSDValidationBase):
             self.assertTrue(any(ENTITY in e for e in result["errors"]), service)
             self.assertNotIn("file_path", result)
         basic["payload"][ENTITY] = "Device"
+        basic["payload"]["Human Blood or Plasma Derivative"] = "FALSE"
         self.repo.update_basic(basic["id"], basic["payload"], [], [], "1", "draft", "")
         self._assert_valid("UDI_DI.POST", uids, "one confirmed Basic for both UDIs")
 
@@ -188,7 +190,7 @@ class RegistrationEntityTests(XSDValidationBase):
         history = len(self.repo.recent_imports())
 
         pending = importer.import_workbook(path, reviewed_changes=[])["review_required"]
-        self.assertEqual(pending, [{"basic": code, "previous": "PR/SPP", "current": "Device", "location": "MDR!4"}])
+        self.assertEqual([{k:r[k] for k in ("basic","previous","current","location")} for r in pending], [{"basic": code, "previous": "PR/SPP", "current": "Device", "location": "MDR!4"}])
         self.assertEqual(len(self.repo.recent_imports()), history)
         self.assertEqual(self.repo.get_basic_by_code(code)["payload"][ENTITY], "PR/SPP")
         result = importer.import_workbook(path, reviewed_changes=pending)
@@ -237,6 +239,8 @@ class RegistrationEntityTests(XSDValidationBase):
             write_pack_workbook(path, (entity, entity), pr=pr)
             imported = WorkbookImporter(self.repo).import_workbook(path)
             self.assertEqual(imported["validation"]["errors"], [])
+        from local_beta.submission import pending_declarations, confirm_absence
+        confirm_absence(self.repo, [d for _,_,h,d in pending_declarations(self.repo) if not h], "synthetic")
         selected = self.repo.list_udis()
         ids = [item["id"] for item in selected]
         blocked = self.exporter.export("DEVICE.POST", ids)
