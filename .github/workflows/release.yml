@@ -365,8 +365,14 @@ jobs:
           echo "Release URL:"
           gh release view "$TAG" --json url -q .url
 
+      - name: Mirror release commit and verify Gitee tag
+        shell: bash
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          TAG: ${{ steps.ver.outputs.tag }}
+        run: python scripts/sync_gitee_source.py "$TAG" "$(git rev-parse HEAD)"
+
       - name: Create or update Gitee Release
-        continue-on-error: true
         shell: bash
         env:
           GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
@@ -377,14 +383,10 @@ jobs:
           PRERELEASE: ${{ steps.ver.outputs.prerelease }}
           TPL_ZH: ${{ steps.ver.outputs.template_zh }}
           TPL_EN: ${{ steps.ver.outputs.template_en }}
-          TARGET_COMMITISH: main
+          TARGET_COMMITISH: ${{ github.sha }}
         run: |
           set -euo pipefail
-          if [ -z "${GITEE_TOKEN:-}" ]; then
-            echo "::warning::GITEE_TOKEN secret 未配置；已跳过 Gitee 镜像同步，GitHub Release 不受影响。"
-            exit 0
-          fi
-          python - <<'PY' || { echo "::warning::Gitee Release sync failed before completion; GitHub Release remains valid."; exit 0; }
+          python - <<'PY'
           import json
           import mimetypes
           import os
@@ -403,7 +405,7 @@ jobs:
           tag = os.environ["TAG"]
           version = os.environ["VERSION"]
           prerelease = os.environ.get("PRERELEASE", "false").lower() == "true"
-          target_commitish = os.environ.get("TARGET_COMMITISH", "main")
+          target_commitish = os.environ["TARGET_COMMITISH"]
           title = tag
           notes = pathlib.Path("release_notes.md").read_text(encoding="utf-8")
           assets = [
@@ -583,8 +585,7 @@ jobs:
                   failed_assets.append(asset.name)
 
           if failed_assets:
-              print(
-                  "::warning::"
+              raise SystemExit(
                   f"Gitee Release metadata synced but some assets failed: {', '.join(failed_assets)}. "
                   "Users can still download from GitHub Release."
               )

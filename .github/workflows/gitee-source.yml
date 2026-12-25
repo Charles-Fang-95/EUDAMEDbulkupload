@@ -1,0 +1,35 @@
+name: Sync published source to Gitee
+
+# Reconcile the latest published version when mirror logic changes, or on demand.
+# No build, new version, attachment upload or GitHub tag change.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/gitee-source.yml
+      - scripts/sync_gitee_source.py
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Resolve latest public release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+      - name: Mirror release commit and verify remote tag
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+        run: python3 scripts/sync_gitee_source.py "$TAG"

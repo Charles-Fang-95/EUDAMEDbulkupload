@@ -55,3 +55,5 @@ Then manually smoke-test:
 ## Release Notes
 
 GitHub/Gitee releases are expected to carry the Windows ZIP and the current Excel template. The release workflow validates that `TOOL_VERSION` matches the requested release version.
+
+When publishing, mirror the exact GitHub release commit and tag to Gitee before creating the Gitee Release. Never derive a source tag from an unverified mirror branch. The Release workflow checks this automatically. To retry source synchronization for the latest published version without rebuilding, run “Sync published source to Gitee” from main. If a tag conflicts or the branch has diverged, inspect the remote history before changing any refs. Check the peeled tag separately from the five uploaded assets.
